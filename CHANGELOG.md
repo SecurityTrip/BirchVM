@@ -1,5 +1,13 @@
 # Unreleased
 
+## 0.0.8-dev.1
+
+* Added mark-and-sweep collection, heap statistics and cyclic graph tests.
+* Added built-in exceptions, handler validation and guest traces.
+* Implemented literal strings, String.length and System.out.println on both hosts.
+* Linked Java and Kotlin Blink images and tested RAM execution on ESP-12E.
+  See docs/HARDWARE_SUPPORT.md for the experimental port and remaining gates.
+
 ## 0.0.5-dev.8
 
 * Added closed class sets, field resolution, class initialization and per-run statics.

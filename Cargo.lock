@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "birchvm-cli"
-version = "0.0.5-dev.8"
+version = "0.0.8-dev.1"
 dependencies = [
  "birchvm-core",
 ]
 
 [[package]]
 name = "birchvm-core"
-version = "0.0.5-dev.8"
+version = "0.0.8-dev.1"

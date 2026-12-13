@@ -1,6 +1,8 @@
 # Memory model
 
-Each slot is uninitialized, an integer, a null reference or a handle.
+Each slot is uninitialized, an integer, a null reference, a heap handle or a built-in
+reference (throwable, string literal or output stream). Rust also reserves
+one trace location per allowed frame.
 Kotlin stores tagged values in separate local and operand arrays per frame.
 It caches decoded methods for the lifetime of a RuntimeClass. Each class
 file and each individual read block is limited to 16 MiB. Managed allocation

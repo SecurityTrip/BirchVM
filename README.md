@@ -17,6 +17,19 @@ examples/blink/build/Blink.bvm and simulates four GPIO2 cycles. The
 [ESP8266 RAM probe](platforms/esp8266/README.md) runs the same bytes
 on the device. Read the hardware requirements before resetting a board.
 
+## Hello World
+
+After `bash gradlew build`, run the [Java example](tests/fixtures/HelloWorld.java)
+with the native desktop CLI.
+
+```sh
+cargo run --release -- run build/fixtures/HelloWorld.class --method main --descriptor "()V"
+```
+
+This prints `Hello, BirchVM!`, its length (15), -42 and a blank line.
+BirchVM calls the no-argument overload. OpenJDK can run the same example
+with `java -cp build/fixtures HelloWorld` through the String[] wrapper.
+
 ## Run a method
 
 Install stable Rust with Cargo and a JDK (21 recommended for the Gradle build).
@@ -62,7 +75,6 @@ method and class boundaries. Arrays and instances share a 16 KiB heap by default
 
 ## Run a multi-class application
 
-Milestone 0.0.5.8 uses the development version `0.0.5-dev.8`.
 The [object example](tests/fixtures/ObjectDemo.java) compiles into multiple
 class files. From the repository root, run these after the Gradle build.
 

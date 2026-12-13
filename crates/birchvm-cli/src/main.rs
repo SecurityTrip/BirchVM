@@ -119,6 +119,7 @@ fn run() -> Result<(), String> {
     }
     let desc = desc.ok_or(USAGE)?;
     let mut vm = Vm::<128, 8192>::default();
+    vm.output = Some(|line| println!("{line}"));
     vm.clock = Some(|| {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         START

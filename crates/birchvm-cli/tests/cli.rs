@@ -3,6 +3,28 @@ use std::process::Command;
 mod fixtures;
 
 #[test]
+fn hello_world() {
+    fixtures::prepare();
+    let output = Command::new(env!("CARGO_BIN_EXE_birchvm"))
+        .args([
+            "run",
+            "../../build/fixtures/HelloWorld.class",
+            "--method",
+            "main",
+            "--descriptor",
+            "()V",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"Hello, BirchVM!\n15\n-42\n\n");
+}
+
+#[test]
 fn run_sample() {
     fixtures::prepare();
     let output = Command::new(env!("CARGO_BIN_EXE_birchvm"))

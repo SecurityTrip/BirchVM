@@ -6,6 +6,8 @@ import ru.securitytrip.enums.JvmOpcode.*
 internal sealed interface Slot {
     data class Integer(val value: Int) : Slot
     sealed interface Reference : Slot
+    data class Text(val value: String) : Reference
+    data object Output : Reference
     class Fault(val name: String) : Reference
     data object Null : Reference
     data class Handle(val offset: Int) : Reference
@@ -153,6 +155,8 @@ internal class ArrayHeap(
         if (ref == Slot.Null) return false
         if (ref is Slot.Fault) return ref.matches(name)
         if (name == OBJECT) return true
+        if (ref is Slot.Text) return name == "java/lang/String"
+        if (ref == Slot.Output) return name == "java/io/PrintStream"
         val tag = words[offset(ref)]
         if (name.startsWith('[')) return arrayTypes[name] == tag
         val type = checkNotNull(loader).load(name)
@@ -173,7 +177,7 @@ internal class ArrayHeap(
     fun write(ref: Slot.Reference, field: Field, value: Slot) {
         val at = fieldAddress(ref, field)
         words[at] = when (val v = checked(value, field.type)) {
-            is Slot.Fault -> error("Throwable fields unsupported")
+            Slot.Output, is Slot.Text, is Slot.Fault -> error("Native references in instance fields unsupported")
             Slot.Null -> 0
             is Slot.Handle -> v.offset + 1
             is Slot.Integer -> v.value

@@ -10,7 +10,8 @@ class BytecodeInterpreter(
     private val maxFrames: Int = 128,
     private val maxSteps: Int = 1_000_000,
     private val heapWords: Int = 4096,
-    private val gcEnabled: Boolean = true
+    private val gcEnabled: Boolean = true,
+    private val output: (String) -> Unit = ::println
 ) {
     /** Counters for the last invocation, including failed allocations. */
     var statistics = HeapStatistics(heapWords)
@@ -33,7 +34,7 @@ class BytecodeInterpreter(
         arguments.forEachIndexed { index, value -> frames.last().store(index, value) }
         statistics = HeapStatistics(heapWords)
         val heap = ArrayHeap(heapWords, method.owner?.loader, statistics, gcEnabled)
-        val execution = Execution(frames, heap, maxFrames)
+        val execution = Execution(frames, heap, maxFrames, output)
         method.owner?.let { execution.initialize(it) }
         var remaining = maxSteps
         while (true) {
@@ -55,7 +56,15 @@ class BytecodeInterpreter(
                     BIPUSH, SIPUSH -> f.push(arg)
                     LDC, LDC_W -> {
                         val pool = requireNotNull(current.owner).file.constantPool
-                        f.push(pool.entry<ConstantPoolEntry.Integer>(arg).value)
+                        when (val entry = pool[arg]) {
+                            is ConstantPoolEntry.Integer -> f.push(entry.value)
+                            is ConstantPoolEntry.StringRef -> {
+                                val text = pool.getUtf8(entry.stringIndex)
+                                require(text.none { it.code == 0 || it.isSurrogate() })
+                                f.pushSlot(Slot.Text(text))
+                            }
+                            else -> error("Unsupported ldc constant")
+                        }
                     }
                     ILOAD -> f.push(f.local(arg))
                     ILOAD_0, ILOAD_1, ILOAD_2, ILOAD_3 -> f.push(f.local(op.code - ILOAD_0.code))

@@ -178,6 +178,14 @@ impl<'a> Class<'a> {
     pub fn name(&self) -> &'a [u8] {
         self.name
     }
+    pub(crate) fn literal(&self, index: usize) -> Result<&'a str> {
+        let bytes = self.utf(self.entry(index, 8)?.short()?)?;
+        let text = core::str::from_utf8(bytes).map_err(|_| UnsupportedClass)?;
+        if bytes.contains(&0) || text.chars().any(|c| c.len_utf16() != 1) {
+            return Err(UnsupportedClass);
+        }
+        Ok(text)
+    }
     pub(crate) fn integer(&self, index: usize) -> Result<i32> {
         self.entry(index, 3)?.int()
     }

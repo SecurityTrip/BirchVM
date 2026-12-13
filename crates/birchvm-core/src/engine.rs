@@ -95,6 +95,8 @@ pub struct Vm<const FRAMES: usize, const SLOTS: usize, const HEAP: usize = 4096>
     pub statistics: crate::HeapStatistics,
     /// Disable for a monotonic heap without collection pauses.
     pub gc_enabled: bool,
+    /// Sink for System.out.println. One callback per line, without a newline.
+    pub output: Option<fn(core::fmt::Arguments<'_>)>,
     /// Optional monotonic nanosecond clock for collection diagnostics.
     pub clock: Option<fn() -> u64>,
 }
@@ -114,6 +116,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Default
                 ..Default::default()
             },
             gc_enabled: true,
+            output: None,
             clock: None,
         }
     }
@@ -217,7 +220,14 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     0 => {}
                     2..=8 => f.push(s, i32::from(op.byte) - 3)?,
                     0x10 | 0x11 => f.push(s, a as i32)?,
-                    0x12 | 0x13 => f.push(s, class.integer(a)?)?,
+                    0x12 | 0x13 => {
+                        if let Ok(n) = class.integer(a) {
+                            f.push(s, n)?
+                        } else {
+                            class.literal(a)?;
+                            f.push_slot(s, Slot::Text(f.method.owner as u8, a as u16))?;
+                        }
+                    }
                     0x15 | 0x1a..=0x1d => {
                         let i = if op.byte == 0x15 {
                             a
@@ -316,7 +326,14 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                             f.pop_slot(s)?.reference()?
                         };
                         let lhs = f.pop_slot(s)?.reference()?;
-                        if (lhs == rhs) == matches!(op.byte, 0xa5 | 0xc6) {
+                        let equal = match (lhs, rhs) {
+                            (Slot::Text(c, i), Slot::Text(d, j)) => {
+                                classes[c as usize].literal(i as usize)?
+                                    == classes[d as usize].literal(j as usize)?
+                            }
+                            _ => lhs == rhs,
+                        };
+                        if equal == matches!(op.byte, 0xa5 | 0xc6) {
                             f.pc = a
                         }
                     }
@@ -393,6 +410,14 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     }
                     0xb2..=0xb5 => {
                         let member = class.member(a, op.byte)?;
+                        if op.byte == 0xb2
+                            && member.owner == b"java/lang/System"
+                            && member.name == b"out"
+                            && member.desc == b"Ljava/io/PrintStream;"
+                        {
+                            f.push_slot(s, Slot::Output)?;
+                            return Ok(None);
+                        }
                         let is_static = op.byte <= 0xb3;
                         let field = rt.field(&member, is_static)?;
                         if is_static && rt.needs_init(field.owner) {
@@ -425,7 +450,10 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                                         .ok()
                                         .and_then(|i| i.checked_add(1))
                                         .ok_or(HeapLimit)?,
-                                    Slot::Empty | Slot::Fault(..) => return Err(TypeMismatch),
+                                    Slot::Empty
+                                    | Slot::Output
+                                    | Slot::Text(..)
+                                    | Slot::Fault(..) => return Err(TypeMismatch),
                                 };
                             } else {
                                 let v = if field.kind == Kind::Int {
@@ -441,6 +469,49 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     }
                     0xb6..=0xb9 => {
                         let member = class.member(a, op.byte)?;
+                        if op.byte == 0xb6
+                            && member.owner == b"java/lang/String"
+                            && member.name == b"length"
+                            && member.desc == b"()I"
+                        {
+                            match f.pop_slot(s)? {
+                                Slot::Null => return Err(NullPointer),
+                                Slot::Text(c, i) => f.push(
+                                    s,
+                                    classes[c as usize].literal(i as usize)?.chars().count() as i32,
+                                )?,
+                                _ => return Err(TypeMismatch),
+                            }
+                            return Ok(None);
+                        }
+                        if op.byte == 0xb6
+                            && member.owner == b"java/io/PrintStream"
+                            && member.name == b"println"
+                        {
+                            let arg = match member.desc {
+                                b"()V" => Slot::Empty,
+                                b"(I)V" => Slot::Int(f.pop(s)?),
+                                b"(Ljava/lang/String;)V" => f.pop_slot(s)?.reference()?,
+                                _ => return Err(Signature),
+                            };
+                            match f.pop_slot(s)? {
+                                Slot::Null => return Err(NullPointer),
+                                Slot::Output => {}
+                                _ => return Err(TypeMismatch),
+                            }
+                            let output = self.output.ok_or(Platform)?;
+                            match arg {
+                                Slot::Text(c, i) => output(format_args!(
+                                    "{}",
+                                    classes[c as usize].literal(i as usize)?
+                                )),
+                                Slot::Int(n) => output(format_args!("{n}")),
+                                Slot::Null => output(format_args!("null")),
+                                Slot::Empty => output(format_args!("")),
+                                _ => return Err(TypeMismatch),
+                            }
+                            return Ok(None);
+                        }
                         if op.byte == 0xb7
                             && member.name == b"<init>"
                             && member.desc == b"()V"

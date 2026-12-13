@@ -23,6 +23,10 @@ Both interpreters pass the bounded cyclic graph stress test.
 0.0.7 includes built-in exceptions and bounded guest traces. Full verification
 and sustained fuzzing remain pending.
 
+0.0.8-dev.1 runs [HelloWorld](../tests/fixtures/HelloWorld.java) on both
+desktop engines. The [native library](BYTECODE.md) is limited to selected
+operations on literals, console output and manual garbage collection.
+
 ### Experimental hardware path
 
 The single-method BVM1 linker, Kotlin/Java hardware API and desktop

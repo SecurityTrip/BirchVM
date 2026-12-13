@@ -7,7 +7,8 @@ import ru.securitytrip.enums.JvmOpcode.*
 internal class Execution(
     private val frames: ArrayDeque<JvmStackFrame>,
     private val heap: ArrayHeap,
-    private val maxFrames: Int
+    private val maxFrames: Int,
+    private val output: (String) -> Unit
 ) {
     private val started = mutableSetOf<RuntimeClass>()
     private val statics = mutableMapOf<Field, Slot>()
@@ -66,6 +67,11 @@ internal class Execution(
 
     fun field(f: JvmStackFrame, c: RuntimeClass, op: Op, pc: Int) {
         val ref = c.file.constantPool.member(op.operand, 9)
+        if (op.opcode == GETSTATIC && ref.className == "java/lang/System" &&
+            ref.name == "out" && ref.descriptor == "Ljava/io/PrintStream;") {
+            f.pushSlot(Slot.Output)
+            return
+        }
         val field = checkNotNull(c.loader).load(ref.className).field(ref.name, ref.descriptor)
         val static = op.opcode == GETSTATIC || op.opcode == PUTSTATIC
         require(static == (field.index < 0))
@@ -91,6 +97,30 @@ internal class Execution(
         val iface = op.opcode == INVOKEINTERFACE ||
             ((static || op.opcode == INVOKESPECIAL) && pool[op.operand] is ConstantPoolEntry.InterfaceMethodRef)
         val ref = pool.member(op.operand, if (iface) 11 else 10)
+        if (op.opcode == INVOKEVIRTUAL && ref.className == "java/lang/String" &&
+            ref.name == "length" && ref.descriptor == "()I") {
+            val text = f.popRef()
+            if (text == Slot.Null) throw GuestFault("NullPointerException")
+            f.push((text as Slot.Text).value.length)
+            return
+        }
+        if (op.opcode == INVOKEVIRTUAL && ref.className == "java/io/PrintStream" && ref.name == "println") {
+            val line = when (ref.descriptor) {
+                "()V" -> ""
+                "(I)V" -> f.pop().toString()
+                "(Ljava/lang/String;)V" -> when (val value = f.popRef()) {
+                    Slot.Null -> "null"
+                    is Slot.Text -> value.value
+                    else -> error("Expected string")
+                }
+                else -> error("Unsupported println signature")
+            }
+            val receiver = f.popRef()
+            if (receiver == Slot.Null) throw GuestFault("NullPointerException")
+            require(receiver == Slot.Output)
+            output(line)
+            return
+        }
         if (static && ref.className == "java/lang/System" && ref.name == "gc" && ref.descriptor == "()V") {
             heap.collect()
             return

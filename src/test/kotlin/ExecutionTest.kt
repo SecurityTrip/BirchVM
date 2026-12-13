@@ -73,6 +73,13 @@ class ExecutionTest {
         assertContains(assertFails { vm.execute(code.copy(maxLocals = 1), intArrayOf(5)) }.message!!, "Invalid local")
     }
 
+    @Test fun helloWorld() {
+        val lines = mutableListOf<String>()
+        val interpreter = BytecodeInterpreter(output = { lines.add(it) })
+        assertNull(interpreter.execute(load("HelloWorld").method("main", "()V")))
+        assertEquals(listOf("Hello, BirchVM!", "15", "-42", ""), lines)
+    }
+
     @Test fun uncaughtTrace() {
         val message = assertFails {
             vm.execute(load("Faults").method("uncaught", "(I)I"), intArrayOf(0))

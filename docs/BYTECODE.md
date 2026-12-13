@@ -4,7 +4,7 @@ Both interpreters support the following Java 8 instructions.
 
 | Group | Instructions |
 | --- | --- |
-| Constants | nop, iconst_m1, iconst_0…5, bipush, sipush, ldc and ldc_w (Integer) |
+| Constants | nop, iconst_m1, iconst_0…5, bipush, sipush, ldc and ldc_w (Integer and String literals) |
 | Locals | iload, istore, their _0…_3 forms, iinc (unsigned index, signed byte delta) |
 | Stack | pop, dup, dup_x1, dup2, swap |
 | Arithmetic | iadd, isub, imul, idiv, irem, ineg |
@@ -25,6 +25,15 @@ listing prints absolute byte destinations, decimal pool indices and the
 default destination before a switch map. Both engines validate every decoded
 destination before entering a method. Integer operations wrap at 32 bits.
 Division by zero raises ArithmeticException. The wide prefix is unsupported.
+
+## Minimal native library
+
+String literals support nonzero BMP characters excluding surrogates.
+String.length() returns the UTF-16 unit count. System.out.println accepts
+a string (including null), an int or no argument. Rust hosts supply a
+synchronous `Vm::output` callback. The CLI writes one line per call.
+Kotlin uses the `output` constructor argument, defaulting to println.
+Literal and stream references cannot be stored in instance fields.
 
 ## Exceptions
 
