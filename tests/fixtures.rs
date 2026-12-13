@@ -7,6 +7,7 @@ pub fn prepare() {
     READY.call_once(|| {
         if Path::new("../../build/oracle.txt").is_file()
             && Path::new("../../build/fixtures/JavaBlink.class").is_file()
+            && Path::new("../../build/fixtures/Faults.class").is_file()
             && Path::new("../../build/fixtures/Memory.class").is_file()
             && Path::new("../../build/fixtures/ObjectDemo.class").is_file()
             && Path::new("../../build/fixtures/ArraySum.class").is_file()

@@ -20,6 +20,9 @@ full bytecode verification remain outstanding.
 0.0.6 implements [mark and sweep](GARBAGE_COLLECTOR.md) and heap counters.
 Both interpreters pass the bounded cyclic graph stress test.
 
+0.0.7 includes built-in exceptions and bounded guest traces. Full verification
+and sustained fuzzing remain pending.
+
 ### Experimental hardware path
 
 The single-method BVM1 linker, Kotlin/Java hardware API and desktop

@@ -10,10 +10,14 @@ public class Oracle {
         out.println("ObjectDemo inheritedField ()I " + ObjectDemo.inheritedField());
         out.println("ObjectDemo cycle ()I " + ObjectDemo.cycle());
         out.println("ObjectDemo calculate (I)I " + ObjectDemo.calculate(10) + " 10");
+        out.println("Faults explicit ()I " + Faults.explicit());
+        out.println("Faults nullThrow ()I " + Faults.nullThrow());
         int[] values = {Integer.MIN_VALUE, -50000, -1, 0, 1, 5, 100000, Integer.MAX_VALUE};
         for (int n : new int[]{0, 1, 2, 10, 100, 1024, 4094})
             out.println("ArraySum calculate (I)I " + ArraySum.calculate(n) + " " + n);
         for (int a : values) {
+            out.println("Faults guarded (I)I " + Faults.guarded(a) + " " + a);
+            out.println("Faults index (I)I " + Faults.index(a) + " " + a);
             out.println("ObjectDemo defaults (I)I " + ObjectDemo.defaults(a) + " " + a);
             out.println("ObjectDemo evaluate (I)I " + ObjectDemo.evaluate(a) + " " + a);
             out.println("ObjectDemo graph (I)I " + ObjectDemo.graph(a) + " " + a);

@@ -43,6 +43,7 @@ class BytecodeInterpreter(
             try {
                 if (execution.resumeInitialization(f)) continue
                 check(remaining-- > 0) { "Instruction limit exceeded" }
+                f.activePc = pc
                 val instruction = current.instructions[pc]
                 val op = instruction.opcode
                 val arg = instruction.operand
@@ -111,7 +112,12 @@ class BytecodeInterpreter(
                     TABLESWITCH, LOOKUPSWITCH -> f.pc = instruction.cases[f.pop()] ?: arg
                     NEW -> {
                         val owner = requireNotNull(current.owner)
-                        val type = checkNotNull(owner.loader).load(owner.file.constantPool.getClassName(arg))
+                        val name = owner.file.constantPool.getClassName(arg)
+                        if (name in faults) {
+                            f.pushSlot(Slot.Fault(name))
+                            continue
+                        }
+                        val type = checkNotNull(owner.loader).load(name)
                         if (execution.initialize(type)) f.pc = pc else f.pushSlot(heap.instance(type))
                     }
                     INSTANCEOF, CHECKCAST -> {
@@ -120,7 +126,7 @@ class BytecodeInterpreter(
                         val matches = heap.matches(ref, name)
                         if (op == INSTANCEOF) f.push(if (matches) 1 else 0)
                         else {
-                            check(ref == Slot.Null || matches) { "ClassCastException: $name" }
+                            if (ref != Slot.Null && !matches) throw GuestFault("ClassCastException")
                             f.pushSlot(ref)
                         }
                     }
@@ -135,6 +141,11 @@ class BytecodeInterpreter(
                         execution.field(f, requireNotNull(current.owner), instruction, pc)
                     INVOKESTATIC, INVOKESPECIAL, INVOKEVIRTUAL, INVOKEINTERFACE ->
                         execution.invoke(f, requireNotNull(current.owner), instruction, pc)
+                    ATHROW -> when (val ref = f.popRef()) {
+                        Slot.Null -> throw GuestFault("NullPointerException")
+                        is Slot.Fault -> throw GuestFault(ref)
+                        else -> error("Expected Throwable")
+                    }
                     ARETURN -> {
                         val type = checkNotNull(current.signature).returnType
                         check(type.isReference && frames.size > 1) { "Wrong return opcode" }
@@ -153,7 +164,11 @@ class BytecodeInterpreter(
                     }
                 }
             } catch (e: RuntimeException) {
-                throw IllegalStateException("${current.label} pc=$pc: ${e.message}", e)
+                if (e is GuestFault && handle(frames, e.exception)) continue
+                val trace = frames.asReversed().joinToString("\n    at ") {
+                    "${it.method?.label} pc=${it.activePc}"
+                }
+                throw IllegalStateException("$trace: ${e.message}", e)
             }
         }
     }
@@ -172,8 +187,8 @@ class BytecodeInterpreter(
         IADD -> a + b
         ISUB -> a - b
         IMUL -> a * b
-        IDIV -> a / b
-        IREM -> a % b
+        IDIV -> if (b == 0) throw GuestFault("ArithmeticException") else a / b
+        IREM -> if (b == 0) throw GuestFault("ArithmeticException") else a % b
         ISHL -> a shl b
         ISHR -> a shr b
         IUSHR -> a ushr b

@@ -37,6 +37,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     }
     let m = class.method(0, name.as_bytes(), b"()V")?;
     if m.flags & 8 == 0
+        || !m.handlers.is_empty()
         || m.returns != Kind::Void
         || m.code.len() > 1024
         || m.stack > 16
@@ -108,7 +109,7 @@ impl<'a> Image<'a> {
     }
 
     fn verify(&self) -> Result<()> {
-        decode::validate(self.code)?;
+        decode::validate(self.code, &[])?;
         let mut depth = [u8::MAX; 1024];
         let mut assigned = [0u16; 1024];
         depth[0] = 0;

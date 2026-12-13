@@ -9,13 +9,28 @@ pub(crate) struct Op {
 
 // Validate all destinations before entering a method. Scratch space is shared
 // over time by all calls and never retained on a guest frame.
-pub fn validate(code: &[u8]) -> Result<()> {
+pub fn validate(code: &[u8], handlers: &[u8]) -> Result<()> {
     let mut starts = [0u8; 8192];
     let mut targets = [0u8; 8192];
     let mut r = Reader::new(code);
     while r.pos < code.len() {
         starts[r.pos / 8] |= 1 << (r.pos % 8);
         decode(&mut r, 0, |pc| targets[pc / 8] |= 1 << (pc % 8))?;
+    }
+    let boundary = |pc: usize| pc < code.len() && starts[pc / 8] & (1 << (pc % 8)) != 0;
+    let mut tables = Reader::new(handlers);
+    while tables.pos < handlers.len() {
+        let start = tables.short()?;
+        let end = tables.short()?;
+        let target = tables.short()?;
+        tables.short()?;
+        if start >= end
+            || !boundary(start)
+            || (end != code.len() && !boundary(end))
+            || !boundary(target)
+        {
+            return Err(Branch);
+        }
     }
     if starts.iter().zip(targets.iter()).any(|(s, t)| t & !s != 0) {
         return Err(Branch);
@@ -47,6 +62,7 @@ pub fn decode(r: &mut Reader<'_>, key: i32, mut mark: impl FnMut(usize)) -> Resu
         | 0x5c
         | 0xb0
         | 0xbe
+        | 0xbf
         | 0x1a..=0x1d
         | 0x3b..=0x3e
         | 0x57

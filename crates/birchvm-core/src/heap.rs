@@ -6,6 +6,7 @@ pub(crate) enum Slot {
     Int(i32),
     Null,
     Ref(u32),
+    Fault(crate::fault::Fault, u32),
 }
 
 impl Slot {
@@ -18,7 +19,7 @@ impl Slot {
     }
     pub fn reference(self) -> Result<Self> {
         match self {
-            Self::Null | Self::Ref(_) => Ok(self),
+            Self::Null | Self::Ref(_) | Self::Fault(..) => Ok(self),
             _ => Err(TypeMismatch),
         }
     }

@@ -6,6 +6,7 @@ import ru.securitytrip.enums.JvmOpcode.*
 internal sealed interface Slot {
     data class Integer(val value: Int) : Slot
     sealed interface Reference : Slot
+    class Fault(val name: String) : Reference
     data object Null : Reference
     data class Handle(val offset: Int) : Reference
 }
@@ -64,11 +65,11 @@ internal class ArrayHeap(
     }
 
     private fun block(tag: Int, length: Int): Slot.Handle {
-        check(length <= words.size - 2) { "OutOfMemoryError: heap" }
+        if (length > words.size - 2) throw GuestFault("OutOfMemoryError")
         val count = length + 2
         val base = reserve(count) ?: run {
             collect()
-            reserve(count) ?: error("OutOfMemoryError: no contiguous block")
+            reserve(count) ?: throw GuestFault("OutOfMemoryError")
         }
         words[base] = tag
         words[base + 1] = length
@@ -121,11 +122,15 @@ internal class ArrayHeap(
 
     fun allocate(kind: Int, length: Int): Slot.Handle {
         require(kind in arrayTypes.values) { "Unsupported array type $kind" }
-        require(length >= 0) { "NegativeArraySizeException" }
+        if (length < 0) throw GuestFault("NegativeArraySizeException")
         return block(kind, length)
     }
 
-    private fun offset(ref: Slot.Reference) = (ref as? Slot.Handle)?.offset ?: error("NullPointerException")
+    private fun offset(ref: Slot.Reference) = when (ref) {
+        Slot.Null -> throw GuestFault("NullPointerException")
+        is Slot.Handle -> ref.offset
+        else -> error("Expected heap reference")
+    }
 
     fun length(ref: Slot.Reference): Int {
         val base = offset(ref)
@@ -146,6 +151,7 @@ internal class ArrayHeap(
 
     fun matches(ref: Slot.Reference, name: String): Boolean {
         if (ref == Slot.Null) return false
+        if (ref is Slot.Fault) return ref.matches(name)
         if (name == OBJECT) return true
         val tag = words[offset(ref)]
         if (name.startsWith('[')) return arrayTypes[name] == tag
@@ -167,6 +173,7 @@ internal class ArrayHeap(
     fun write(ref: Slot.Reference, field: Field, value: Slot) {
         val at = fieldAddress(ref, field)
         words[at] = when (val v = checked(value, field.type)) {
+            is Slot.Fault -> error("Throwable fields unsupported")
             Slot.Null -> 0
             is Slot.Handle -> v.offset + 1
             is Slot.Integer -> v.value
@@ -184,7 +191,7 @@ internal class ArrayHeap(
 
     private fun address(ref: Slot.Reference, index: Int, op: JvmOpcode): Int {
         val base = offset(ref)
-        check(index in 0 until words[base + 1]) { "ArrayIndexOutOfBoundsException: $index" }
+        if (index !in 0 until words[base + 1]) throw GuestFault("ArrayIndexOutOfBoundsException")
         val kind = words[base]
         check(when (op) {
             IALOAD, IASTORE -> kind == 10

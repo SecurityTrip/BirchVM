@@ -129,6 +129,14 @@ fn run() -> Result<(), String> {
     let result = vm
         .run_classes(&classes, &name, &desc, &values, 1_000_000)
         .map_err(|e| format!("{path} {name}{desc}: {e:?}"));
+    for frame in vm.trace() {
+        eprintln!(
+            "    at {} method #{} pc={}",
+            String::from_utf8_lossy(classes[frame.class].name()),
+            frame.method,
+            frame.pc
+        );
+    }
     if stats {
         eprintln!("{:?} free={}", vm.statistics, vm.statistics.free())
     }

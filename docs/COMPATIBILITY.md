@@ -4,7 +4,7 @@
 
 The Kotlin reference and Rust core implement the [Java 8 object profile](BYTECODE.md)
 for 52.0 classes and [multi-class execution](CLASS_LOADING.md). Both match
-OpenJDK on the 423 vectors in [the test suite](TESTING.md). The Arithmetic
+OpenJDK on the 441 vectors in [the test suite](TESTING.md). The Arithmetic
 fixture exercises the original calculation. No JDK is used by the native CLI.
 
 | Target | Local evidence |
@@ -20,7 +20,8 @@ See [hardware evidence](HARDWARE_SUPPORT.md) for the distinction between the two
 Supported arrays are one-dimensional int, byte, boolean, char and short arrays.
 Class instances, int and reference fields, constructors, abstract classes,
 inheritance, virtual calls and interface defaults are supported.
-No reference arrays, Java exception handlers,
+Built-in exceptions support [ordered handlers and rethrow](BYTECODE.md).
+No reference arrays, custom throwable classes,
 JARs or complete Java/Kotlin libraries. The [BVM1](APPLICATION_IMAGE.md)
 Blink profile provides GPIO2, timers and byte UART through a separate SDK.
 See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.

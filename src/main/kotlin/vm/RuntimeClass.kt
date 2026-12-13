@@ -123,8 +123,16 @@ class RuntimeMethod internal constructor(
     val signature: MethodDescriptor?,
     internal val code: CodeAttribute
 ) {
-    init { require(code.exceptionTable.isEmpty()) { "Exception handlers unsupported: $label" } }
     internal val instructions = Bytecode(code.code, label)
+    init {
+        for (entry in code.exceptionTable) {
+            require(entry.startPc < entry.endPc && entry.endPc <= code.code.size && code.maxStack > 0)
+            instructions[entry.startPc]
+            if (entry.endPc != code.code.size) instructions[entry.endPc]
+            instructions[entry.handlerPc]
+            if (entry.catchType != 0) checkNotNull(owner).file.constantPool.getClassName(entry.catchType)
+        }
+    }
 
     /** Byte offsets and mnemonics, with absolute branch destinations. */
     fun disassemble(): String = instructions.listing()

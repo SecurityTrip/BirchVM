@@ -59,6 +59,8 @@ pub struct Class<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Method<'a> {
+    pub handlers: &'a [u8],
+    pub initializer: bool,
     pub code: &'a [u8],
     pub locals: usize,
     pub stack: usize,
@@ -263,6 +265,8 @@ impl<'a> Class<'a> {
             }
             if flags & 0x400 != 0 {
                 return Ok(Method {
+                    handlers: &[],
+                    initializer: false,
                     code: &[],
                     locals: 0,
                     stack: 0,
@@ -278,12 +282,22 @@ impl<'a> Class<'a> {
             let stack = c.short()?;
             let locals = c.short()?;
             let code = c.block()?;
-            if !(1..=65535).contains(&code.len()) || locals < args || c.short()? != 0 {
+            if !(1..=65535).contains(&code.len()) || locals < args {
                 return Err(Format);
+            }
+            let count = c.short()?;
+            let handlers = c.take(count * 8)?;
+            for h in handlers.as_chunks::<8>().0 {
+                let ty = u16::from_be_bytes([h[6], h[7]]);
+                if ty != 0 {
+                    self.class_name(ty as usize)?;
+                }
             }
             self.attributes(&mut c)?;
             c.end()?;
             return Ok(Method {
+                handlers,
+                initializer: name == b"<clinit>",
                 code,
                 locals,
                 stack,

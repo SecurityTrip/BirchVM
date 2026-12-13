@@ -5,11 +5,12 @@
 mod class;
 mod decode;
 mod engine;
+mod fault;
 mod heap;
 pub mod image;
 mod runtime;
 pub use class::Class;
-pub use engine::Vm;
+pub use engine::{TraceFrame, Vm};
 pub use heap::HeapStatistics;
 
 /// Controlled class loading and execution failures.
@@ -29,6 +30,7 @@ pub enum Error {
     FieldLimit,
     MissingField,
     ClassCast,
+    IllegalArgument,
     Signature,
     ExternalCall,
     MissingMethod,

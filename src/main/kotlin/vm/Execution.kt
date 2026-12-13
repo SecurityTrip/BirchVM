@@ -20,7 +20,7 @@ internal class Execution(
     }
 
     private fun enter(method: RuntimeMethod): JvmStackFrame {
-        check(frames.size < maxFrames) { "StackOverflowError: frame limit $maxFrames" }
+        if (frames.size >= maxFrames) throw GuestFault("StackOverflowError")
         return JvmStackFrame(method.code, method).also { frames.addLast(it) }
     }
 
@@ -93,6 +93,10 @@ internal class Execution(
         val ref = pool.member(op.operand, if (iface) 11 else 10)
         if (static && ref.className == "java/lang/System" && ref.name == "gc" && ref.descriptor == "()V") {
             heap.collect()
+            return
+        }
+        if (op.opcode == INVOKESPECIAL && ref.className in faults && ref.name == "<init>" && ref.descriptor == "()V") {
+            require((f.popRef() as? Slot.Fault)?.name == ref.className)
             return
         }
         if (op.opcode == INVOKESPECIAL && ref.className == OBJECT && ref.name == "<init>" && ref.descriptor == "()V") {

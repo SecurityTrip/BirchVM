@@ -10,7 +10,7 @@ Both interpreters support the following Java 8 instructions.
 | Arithmetic | iadd, isub, imul, idiv, irem, ineg |
 | Bits | ishl, ishr, iushr, iand, ior, ixor, i2b, i2c, i2s |
 | Comparisons | ifeq, ifne, iflt, ifge, ifgt, ifle and all six if_icmp variants |
-| Control | goto, goto_w, tableswitch, lookupswitch |
+| Control | goto, goto_w, tableswitch, lookupswitch, athrow |
 | Calls | invokestatic, invokespecial, invokevirtual, invokeinterface, ireturn, areturn, return |
 | Objects | new, getfield, putfield, getstatic, putstatic, checkcast, instanceof |
 | References | aconst_null, aload, astore, their _0 through _3 forms, ifnull, ifnonnull, if_acmpeq, if_acmpne |
@@ -24,7 +24,23 @@ Offsets are signed, big-endian and relative to the opcode byte. The Kotlin
 listing prints absolute byte destinations, decimal pool indices and the
 default destination before a switch map. Both engines validate every decoded
 destination before entering a method. Integer operations wrap at 32 bits.
-Division by zero stops execution. The wide prefix is unsupported.
+Division by zero raises ArithmeticException. The wide prefix is unsupported.
+
+## Exceptions
+
+Both engines validate exception table boundaries and search in declaration
+order, using the call instruction in the caller. A handler retains locals
+and receives the throwable as its only operand. Catch-all entries work.
+Uncaught faults report method locations via Kotlin diagnostics or Rust
+`Vm::trace()`. An escaping class initializer failure terminates the run.
+
+Built-ins support no-argument construction, rethrow and standard parent
+types for ArithmeticException, NullPointerException, IllegalArgumentException,
+ArrayIndexOutOfBoundsException, NegativeArraySizeException, ClassCastException,
+StackOverflowError and OutOfMemoryError. These compact references cannot
+be stored in instance fields. Messages, causes and custom subclasses are
+outside the profile. Invalid bytecode and exhausted instruction budgets
+remain host errors. BVM1 rejects handler tables.
 
 Semantics follow [JVMS 8 chapter 6](https://docs.oracle.com/javase/specs/jvms/se8/html/jvms-6.html).
 Descriptors follow [section 4.3](https://docs.oracle.com/javase/specs/jvms/se8/html/jvms-4.html#jvms-4.3).

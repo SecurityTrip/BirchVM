@@ -89,6 +89,9 @@ impl Runtime<'_> {
         if name == OBJECT {
             return Ok(true);
         }
+        if let Slot::Fault(kind, _) = value {
+            return Ok(kind.matches(name));
+        }
         if name.starts_with(b"[") {
             let mut rest = name;
             let Kind::Array(tag) = Kind::read(&mut rest)? else {
@@ -103,7 +106,11 @@ impl Runtime<'_> {
         match (value, kind) {
             (Slot::Int(_), Kind::Int) | (Slot::Null, Kind::Array(_) | Kind::Object(_)) => Ok(()),
             (Slot::Ref(_), Kind::Array(k)) if heap.tag(value)? == k => Ok(()),
-            (Slot::Ref(_), Kind::Object(name)) if self.matches(heap, value, name)? => Ok(()),
+            (Slot::Ref(_) | Slot::Fault(..), Kind::Object(name))
+                if self.matches(heap, value, name)? =>
+            {
+                Ok(())
+            }
             _ => Err(TypeMismatch),
         }
     }

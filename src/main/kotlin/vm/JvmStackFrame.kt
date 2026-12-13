@@ -8,6 +8,11 @@ class JvmStackFrame(
 ) {
 
     var pc: Int = 0
+    internal var activePc = 0
+    internal fun clearOperands() {
+        stack.fill(null, 0, sp)
+        sp = 0
+    }
     internal var initializers: ArrayDeque<RuntimeClass>? = null
 
     private val locals = arrayOfNulls<Slot>(codeAttribute.maxLocals)

@@ -73,9 +73,17 @@ class ExecutionTest {
         assertContains(assertFails { vm.execute(code.copy(maxLocals = 1), intArrayOf(5)) }.message!!, "Invalid local")
     }
 
+    @Test fun uncaughtTrace() {
+        val message = assertFails {
+            vm.execute(load("Faults").method("uncaught", "(I)I"), intArrayOf(0))
+        }.message!!
+        assertContains(message, "Faults.divide(I)I pc=3")
+        assertContains(message, "Faults.uncaught(I)I pc=1")
+    }
+
     @Test fun differential() {
         val lines = java.io.File(System.getProperty("oracle")).readLines()
-        assertTrue(lines.size >= 423)
+        assertTrue(lines.size >= 441)
         for (line in lines) {
             val parts = line.split(" ")
             val owner = if (parts[0] == "ObjectDemo") objectDemo else load(parts[0])

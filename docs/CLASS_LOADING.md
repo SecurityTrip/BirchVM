@@ -46,7 +46,7 @@ initializer terminates that run. Reusing the VM starts a new run.
 The profile assumes trusted, well-formed javac input. It lacks general
 access checks, constructor-state verification, final-field enforcement,
 class unloading, reflection, multiple class loaders, synchronization and
-catchable exceptions. There is no JAR or application-image reader. The
+custom exceptions. The separate BVM1 image reader does not load classes or JARs. The
 Kotlin parser reads modified UTF-8. Rust compares raw class-file name bytes,
 so use ASCII identifiers for portable CLI calls. Unknown attributes are
 length-delimited. A selected method must decode in full.

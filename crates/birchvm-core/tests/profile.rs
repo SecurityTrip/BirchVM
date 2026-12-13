@@ -41,7 +41,7 @@ fn openjdk_vectors() {
     fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
-    assert!(vectors.lines().count() >= 423);
+    assert!(vectors.lines().count() >= 441);
     let inputs = object_inputs();
     let objects = classes(&inputs);
     for line in vectors.lines() {
@@ -69,6 +69,20 @@ fn openjdk_vectors() {
             "{line}"
         );
     }
+}
+
+#[test]
+fn uncaught_trace() {
+    let data = fixture("Faults");
+    let class = Class::parse(&data).unwrap();
+    let mut vm = Vm::<4, 64>::default();
+    assert_eq!(
+        vm.run(&class, "uncaught", "(I)I", &[0], 100),
+        Err(Error::DivisionByZero)
+    );
+    assert_eq!(vm.trace().iter().map(|t| t.pc).collect::<Vec<_>>(), [3, 1]);
+    assert_eq!(vm.run(&class, "guarded", "(I)I", &[0], 100), Ok(Some(42)));
+    assert!(vm.trace().is_empty());
 }
 
 #[test]

@@ -17,8 +17,8 @@ Use gradlew.bat on Windows. The oracle task creates build/fixtures and
 build/oracle.txt. Rust integration tests request that task if the shared
 outputs are absent. Run the Gradle build after changing Java sources to
 refresh them. A vector contains class, method, descriptor, expected result
-and arguments. Both interpreters consume the same 423 vectors, covering
-signed extremes, overflow, branches, both switches, argument order,
+and arguments. Both interpreters consume the same 441 vectors, covering
+exception propagation, rethrow, null throws, handler order, signed extremes, overflow, branches, both switches, argument order,
 recursion, loops, wide pool indices and wide jumps. Array cases include a 4094-element allocation,
 shared references across calls, nulls and element narrowing. Additional tests
 check heap exhaustion, type confusion, invalid indices and reuse after failure. The generated Wide
