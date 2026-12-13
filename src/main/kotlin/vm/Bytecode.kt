@@ -28,7 +28,7 @@ internal class Bytecode(private val bytes: ByteArray, private val label: String)
             if (op != null) {
                 append("$pc: ${op.opcode.name.lowercase()}")
                 if (next(pc) > pc + 1) append(" ${op.operand}")
-                if (op.opcode == IINC) append(" ${op.increment}")
+                if (op.opcode == IINC || op.opcode == INVOKEINTERFACE) append(" ${op.increment}")
                 if (op.cases.isNotEmpty()) append(" ${op.cases}")
                 appendLine()
             }
@@ -67,7 +67,14 @@ internal class Bytecode(private val bytes: ByteArray, private val label: String)
             BIPUSH -> Op(op, u1().toByte().toInt())
             SIPUSH -> Op(op, u2().toShort().toInt())
             LDC, ILOAD, ISTORE, ALOAD, ASTORE, NEWARRAY -> Op(op, u1())
-            LDC_W, INVOKESTATIC -> Op(op, u2())
+            LDC_W, INVOKESTATIC, INVOKESPECIAL, INVOKEVIRTUAL, NEW, INSTANCEOF, CHECKCAST,
+            GETSTATIC, PUTSTATIC, GETFIELD, PUTFIELD -> Op(op, u2())
+            INVOKEINTERFACE -> {
+                val index = u2()
+                val count = u1()
+                require(count > 0 && u1() == 0) { "Invalid invokeinterface operands" }
+                Op(op, index, count)
+            }
             IINC -> Op(op, u1(), u1().toByte().toInt())
             GOTO_W -> Op(op, pc + s4())
             TABLESWITCH, LOOKUPSWITCH -> {

@@ -4,34 +4,101 @@ import ru.securitytrip.classfile.classfile.ClassFile
 import ru.securitytrip.classfile.code.CodeAttribute
 import ru.securitytrip.classfile.code.CodeAttributeParser
 
-/** Single class linkage context. Only referenced static methods are decoded. */
-class RuntimeClass(internal val file: ClassFile) {
-    private val cache = mutableMapOf<Pair<String, String>, RuntimeMethod>()
+internal const val OBJECT = "java/lang/Object"
+internal val JvmType.isReference get() = descriptor.startsWith('L') || descriptor in arrayTypes
+
+/** Closed class set, indexed by internal JVM name. Metadata may be reused across runs. */
+class RuntimeLoader(files: List<ClassFile>) {
+    internal val classes: List<RuntimeClass>
+    private val byName: Map<String, RuntimeClass>
 
     init {
-        require(file.findMethod("<clinit>", "()V") == null) { "Class initialization unsupported" }
-        require(file.superClassName == "java/lang/Object" && !file.isInterface && file.interfaces.isEmpty())
-    }
-
-    /** Resolve a static method by exact name and descriptor. */
-    fun method(name: String, descriptor: String): RuntimeMethod = cache.getOrPut(name to descriptor) {
-        val label = "${file.className}.$name$descriptor"
-        val info = file.findMethod(name, descriptor) ?: error("Missing method $label")
-        require(info.isStatic && !info.isNative && !info.isAbstract && info.accessFlags and 0x20 == 0) {
-            "Expected ordinary static method $label"
+        require(files.size in 1..32 && files.sumOf { it.fields.size } <= 256) { "Class or field limit" }
+        classes = files.mapIndexed { id, file -> RuntimeClass(file, this, id) }
+        byName = classes.associateBy { it.file.className }
+        require(byName.size == files.size && OBJECT !in byName) { "Duplicate or reserved class" }
+        val visiting = mutableSetOf<RuntimeClass>()
+        fun link(c: RuntimeClass) {
+            if (c in c.types) return
+            check(visiting.add(c)) { "Circular hierarchy" }
+            val file = c.file
+            val superName = requireNotNull(file.superClassName)
+            if (superName != OBJECT) {
+                val parent = load(superName)
+                require(!file.isInterface && !parent.file.isInterface && !parent.file.isFinal)
+                link(parent)
+                c.parent = parent
+                c.types.addAll(parent.types)
+                c.fields.addAll(parent.fields)
+            }
+            if (file.isInterface) require(file.methods.none { !it.isStatic && !it.isAbstract }) {
+                "Default methods unsupported"
+            }
+            for (index in file.interfaces) {
+                val iface = load(file.constantPool.getClassName(index))
+                require(iface.file.isInterface)
+                link(iface)
+                c.types.addAll(iface.types)
+            }
+            c.types.add(c)
+            for (field in file.fields) {
+                val type = DescriptorParser.field(field.descriptor)
+                require(type.isReference || type.descriptor == "I") { "Unsupported field type" }
+                val record = Field(c, field.name, type, if (field.isStatic) -1 else c.fields.size)
+                c.declared.add(record)
+                if (!field.isStatic) c.fields.add(record)
+            }
+            visiting.remove(c)
         }
-        val signature = DescriptorParser.method(descriptor)
-        require(signature.parameterTypes.all { it.descriptor == "I" || it.descriptor in arrayTypes } &&
-            (signature.returnType.descriptor in listOf("I", "V") || signature.returnType.descriptor in arrayTypes)) { "Unsupported signature $label" }
-        val code = CodeAttributeParser().parse(requireNotNull(info.codeAttribute), file.constantPool)
-        require(code.maxLocals >= signature.parameterSlotCount)
-        RuntimeMethod(this, label, signature, code)
+        classes.forEach { link(it) }
     }
 
-    internal fun resolve(index: Int): RuntimeMethod {
-        val ref = file.constantPool.getMethodRef(index)
-        require(ref.className == file.className) { "External method $ref" }
-        return method(ref.name, ref.descriptor)
+    /** Resolve an internal class name such as demo/Main. */
+    fun load(name: String): RuntimeClass = byName[name] ?: error("External class missing: $name")
+}
+
+internal data class Field(val owner: RuntimeClass, val name: String, val type: JvmType, val index: Int)
+
+/** Linked class. The single-file constructor is retained for standalone programs. */
+class RuntimeClass internal constructor(internal val file: ClassFile, internal val loader: RuntimeLoader?, internal val id: Int) {
+    constructor(file: ClassFile) : this(file, null, 0)
+    private val linked by lazy { RuntimeLoader(listOf(file)).classes.single() }
+    private val cache = mutableMapOf<Pair<String, String>, RuntimeMethod>()
+    internal var parent: RuntimeClass? = null
+    internal val types = linkedSetOf<RuntimeClass>()
+    internal val fields = mutableListOf<Field>()
+    internal val declared = mutableListOf<Field>()
+    internal val hierarchy get() = generateSequence(this) { it.parent }
+
+    internal fun field(name: String, descriptor: String): Field =
+        hierarchy.flatMap { it.declared }.firstOrNull { it.name == name && it.type.descriptor == descriptor }
+            ?: error("Missing field $name $descriptor")
+
+    /** Resolve a static entry method by exact name and descriptor. */
+    fun method(name: String, descriptor: String): RuntimeMethod {
+        require(!name.startsWith('<'))
+        return (if (loader == null) linked else this).resolve(name, descriptor, true)
+    }
+
+    internal fun resolve(name: String, descriptor: String, static: Boolean): RuntimeMethod {
+        val owner = if (name.startsWith('<')) this else hierarchy.firstOrNull {
+            it.file.findMethod(name, descriptor) != null
+        } ?: error("Missing method $name$descriptor")
+        val info = owner.file.findMethod(name, descriptor) ?: error("Missing method $name$descriptor")
+        require(info.isStatic == static && !info.isNative && !info.isAbstract && info.accessFlags and 0x20 == 0) {
+            "Invalid invocation $name$descriptor"
+        }
+        return owner.cache.getOrPut(name to descriptor) {
+            val label = "${owner.file.className}.$name$descriptor"
+            val signature = DescriptorParser.method(descriptor)
+            require(signature.parameterTypes.all { it.descriptor == "I" || it.isReference } &&
+                (signature.returnType.descriptor in listOf("I", "V") || signature.returnType.isReference)) {
+                "Unsupported signature $label"
+            }
+            val code = CodeAttributeParser().parse(requireNotNull(info.codeAttribute), owner.file.constantPool)
+            require(code.maxLocals >= signature.parameterSlotCount + if (static) 0 else 1)
+            RuntimeMethod(owner, label, signature, code)
+        }
     }
 }
 

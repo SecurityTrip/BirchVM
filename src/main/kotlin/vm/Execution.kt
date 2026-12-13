@@ -1,0 +1,97 @@
+package ru.securitytrip.vm
+
+import ru.securitytrip.classfile.constant.ConstantPoolEntry
+import ru.securitytrip.enums.JvmOpcode.*
+
+/** Per-run static storage, active initialization chain and member dispatch. */
+internal class Execution(
+    private val frames: ArrayDeque<JvmStackFrame>,
+    private val heap: ArrayHeap,
+    private val maxFrames: Int
+) {
+    private val started = mutableSetOf<RuntimeClass>()
+    private val statics = mutableMapOf<Field, Slot>()
+
+    private fun enter(method: RuntimeMethod): JvmStackFrame {
+        check(frames.size < maxFrames) { "StackOverflowError: frame limit $maxFrames" }
+        return JvmStackFrame(method.code, method).also { frames.addLast(it) }
+    }
+
+    // Push children first so the superclass initializer runs first. Reentrant
+    // requests observe partially initialized fields. Any failure ends the run.
+    fun initialize(type: RuntimeClass): Boolean {
+        val before = frames.size
+        for (c in type.hierarchy) {
+            if (!started.add(c)) break
+            for (field in c.declared.filter { it.index < 0 }) {
+                val info = c.file.fields.first { it.name == field.name && it.descriptor == field.type.descriptor }
+                val attr = info.attributes.singleOrNull { it.name == "ConstantValue" }
+                if (attr != null) {
+                    require(attr.info.size == 2 && !field.type.isReference)
+                    val index = (attr.info[0].toUByte().toInt() shl 8) or attr.info[1].toUByte().toInt()
+                    statics[field] = Slot.Integer(c.file.constantPool.entry<ConstantPoolEntry.Integer>(index).value)
+                }
+            }
+            if (c.file.findMethod("<clinit>", "()V") != null) enter(c.resolve("<clinit>", "()V", true))
+        }
+        return frames.size != before
+    }
+
+    fun field(f: JvmStackFrame, c: RuntimeClass, op: Op, pc: Int) {
+        val ref = c.file.constantPool.member(op.operand, 9)
+        val field = checkNotNull(c.loader).load(ref.className).field(ref.name, ref.descriptor)
+        val static = op.opcode == GETSTATIC || op.opcode == PUTSTATIC
+        require(static == (field.index < 0))
+        if (static && initialize(field.owner)) {
+            f.pc = pc
+            return
+        }
+        when (op.opcode) {
+            GETSTATIC -> f.pushSlot(statics[field] ?: if (field.type.isReference) Slot.Null else Slot.Integer(0))
+            PUTSTATIC -> statics[field] = heap.checked(f.popSlot(), field.type)
+            GETFIELD -> f.pushSlot(heap.read(f.popRef(), field))
+            PUTFIELD -> {
+                val value = f.popSlot()
+                heap.write(f.popRef(), field, value)
+            }
+            else -> error("Expected field opcode")
+        }
+    }
+
+    fun invoke(f: JvmStackFrame, c: RuntimeClass, op: Op, pc: Int) {
+        val static = op.opcode == INVOKESTATIC
+        val pool = c.file.constantPool
+        val iface = op.opcode == INVOKEINTERFACE ||
+            (static && pool[op.operand] is ConstantPoolEntry.InterfaceMethodRef)
+        val ref = pool.member(op.operand, if (iface) 11 else 10)
+        if (op.opcode == INVOKESPECIAL && ref.className == OBJECT && ref.name == "<init>" && ref.descriptor == "()V") {
+            heap.actual(f.popRef())
+            return
+        }
+        require(!ref.name.startsWith('<') || (op.opcode == INVOKESPECIAL && ref.name == "<init>" && ref.descriptor.endsWith(")V")))
+        val declared = checkNotNull(c.loader).load(ref.className)
+        require(declared.file.isInterface == iface)
+        val count = DescriptorParser.method(ref.descriptor).parameterCount
+        if (op.opcode == INVOKEINTERFACE) require(op.increment == count + 1)
+        val targetClass = if (static) declared else {
+            val actual = heap.actual(f.receiver(count))
+            require(declared in actual.types) { "Incompatible receiver" }
+            val candidates = if (iface) declared.types.asSequence() else declared.hierarchy
+            require(candidates.any { it.file.findMethod(ref.name, ref.descriptor)?.isStatic == false }) {
+                "Missing instance method $ref"
+            }
+            if (op.opcode == INVOKESPECIAL) declared else actual
+        }
+        val target = targetClass.resolve(ref.name, ref.descriptor, static)
+        if (static && initialize(checkNotNull(target.owner))) {
+            f.pc = pc
+            return
+        }
+        val callee = enter(target)
+        val params = checkNotNull(target.signature).parameterTypes
+        for (i in params.indices.reversed()) {
+            callee.storeSlot(i + if (static) 0 else 1, heap.checked(f.popSlot(), params[i]))
+        }
+        if (!static) callee.storeSlot(0, f.popRef())
+    }
+}

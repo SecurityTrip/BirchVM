@@ -28,6 +28,11 @@ class JvmStackFrame(
         return value
     }
 
+    internal fun receiver(arguments: Int): Slot.Reference {
+        check(sp > arguments) { "Missing receiver" }
+        return checkNotNull(stack[sp - 1 - arguments]).reference()
+    }
+
     internal fun top(): Slot {
         check(sp > 0) { "Operand stack underflow" }
         return checkNotNull(stack[sp - 1])

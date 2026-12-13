@@ -30,15 +30,16 @@ class ConstantPool(
         return getUtf8(entry.nameIndex)
     }
 
-    fun getMethodRef(index: Int): ResolvedMethod {
-        val entry = entry<ConstantPoolEntry.MethodRef>(index)
-
-        val nameAndType = entry<ConstantPoolEntry.NameAndType>(entry.nameAndTypeIndex)
-
-        return ResolvedMethod(
-            className = getClassName(entry.classIndex),
-            name = getUtf8(nameAndType.nameIndex),
-            descriptor = getUtf8(nameAndType.descriptorIndex)
-        )
+    internal fun member(index: Int, tag: Int): ResolvedMethod {
+        val (owner, pair) = when (val item = this[index]) {
+            is ConstantPoolEntry.FieldRef -> { require(tag == 9); item.classIndex to item.nameAndTypeIndex }
+            is ConstantPoolEntry.MethodRef -> { require(tag == 10); item.classIndex to item.nameAndTypeIndex }
+            is ConstantPoolEntry.InterfaceMethodRef -> { require(tag == 11); item.classIndex to item.nameAndTypeIndex }
+            else -> error("Invalid member #$index")
+        }
+        val type = entry<ConstantPoolEntry.NameAndType>(pair)
+        return ResolvedMethod(getClassName(owner), getUtf8(type.nameIndex), getUtf8(type.descriptorIndex))
     }
+
+    fun getMethodRef(index: Int): ResolvedMethod = member(index, 10)
 }

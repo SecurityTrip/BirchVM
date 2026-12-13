@@ -24,9 +24,11 @@ class BytecodeInterpreter(
         val frames = ArrayDeque<JvmStackFrame>()
         frames.addLast(JvmStackFrame(method.code, method))
         require(method.signature?.parameterTypes?.all { it.descriptor == "I" } != false &&
-            method.signature?.returnType?.descriptor !in arrayTypes.keys) { "Integer entry points only" }
+            method.signature?.returnType?.isReference != true) { "Integer entry points only" }
         arguments.forEachIndexed { index, value -> frames.last().store(index, value) }
-        val heap = ArrayHeap(heapWords)
+        val heap = ArrayHeap(heapWords, method.owner?.loader)
+        val execution = Execution(frames, heap, maxFrames)
+        method.owner?.let { execution.initialize(it) }
         var remaining = maxSteps
         while (true) {
             val f = frames.last()
@@ -100,18 +102,35 @@ class BytecodeInterpreter(
                     }
                     GOTO, GOTO_W -> f.pc = arg
                     TABLESWITCH, LOOKUPSWITCH -> f.pc = instruction.cases[f.pop()] ?: arg
-                    INVOKESTATIC -> {
-                        check(frames.size < maxFrames) { "StackOverflowError: frame limit $maxFrames" }
-                        val target = requireNotNull(current.owner).resolve(arg)
-                        val callee = JvmStackFrame(target.code, target)
-                        for (i in checkNotNull(target.signature).parameterTypes.indices.reversed()) {
-                            callee.storeSlot(i, heap.checked(f.popSlot(), target.signature.parameterTypes[i]))
-                        }
-                        frames.addLast(callee)
+                    NEW -> {
+                        val owner = requireNotNull(current.owner)
+                        val type = checkNotNull(owner.loader).load(owner.file.constantPool.getClassName(arg))
+                        if (execution.initialize(type)) f.pc = pc else f.pushSlot(heap.instance(type))
                     }
+                    INSTANCEOF, CHECKCAST -> {
+                        val name = requireNotNull(current.owner).file.constantPool.getClassName(arg)
+                        val ref = f.popRef()
+                        val matches = heap.matches(ref, name)
+                        if (op == INSTANCEOF) f.push(if (matches) 1 else 0)
+                        else {
+                            check(ref == Slot.Null || matches) { "ClassCastException: $name" }
+                            f.pushSlot(ref)
+                        }
+                    }
+                    DUP_X1 -> {
+                        val top = f.popSlot()
+                        val below = f.popSlot()
+                        f.pushSlot(top)
+                        f.pushSlot(below)
+                        f.pushSlot(top)
+                    }
+                    GETSTATIC, PUTSTATIC, GETFIELD, PUTFIELD ->
+                        execution.field(f, requireNotNull(current.owner), instruction, pc)
+                    INVOKESTATIC, INVOKESPECIAL, INVOKEVIRTUAL, INVOKEINTERFACE ->
+                        execution.invoke(f, requireNotNull(current.owner), instruction, pc)
                     ARETURN -> {
                         val type = checkNotNull(current.signature).returnType
-                        check(type.descriptor in arrayTypes && frames.size > 1) { "Wrong return opcode" }
+                        check(type.isReference && frames.size > 1) { "Wrong return opcode" }
                         val ref = heap.checked(f.popRef(), type)
                         frames.removeLast()
                         frames.last().pushSlot(ref)
