@@ -6,8 +6,12 @@ import ru.securitytrip.enums.JvmOpcode
 import ru.securitytrip.enums.JvmOpcode.*
 
 /** Bounded, iterative Java call stack. The instruction budget covers the whole invocation. */
-class BytecodeInterpreter(private val maxFrames: Int = 128, private val maxSteps: Int = 1_000_000) {
-    init { require(maxFrames > 0 && maxSteps > 0) }
+class BytecodeInterpreter(
+    private val maxFrames: Int = 128,
+    private val maxSteps: Int = 1_000_000,
+    private val heapWords: Int = 4096
+) {
+    init { require(maxFrames > 0 && maxSteps > 0 && heapWords >= 0) }
 
     /** Compatibility entry point for code that needs no constant pool. */
     fun execute(codeAttribute: CodeAttribute, arguments: IntArray = intArrayOf()): Int? =
@@ -19,7 +23,10 @@ class BytecodeInterpreter(private val maxFrames: Int = 128, private val maxSteps
         require(arguments.size <= method.code.maxLocals)
         val frames = ArrayDeque<JvmStackFrame>()
         frames.addLast(JvmStackFrame(method.code, method))
-        arguments.copyInto(frames.last().locals)
+        require(method.signature?.parameterTypes?.all { it.descriptor == "I" } != false &&
+            method.signature?.returnType?.descriptor !in arrayTypes.keys) { "Integer entry points only" }
+        arguments.forEachIndexed { index, value -> frames.last().store(index, value) }
+        val heap = ArrayHeap(heapWords)
         var remaining = maxSteps
         while (true) {
             val f = frames.last()
@@ -45,14 +52,39 @@ class BytecodeInterpreter(private val maxFrames: Int = 128, private val maxSteps
                     ISTORE -> f.store(arg, f.pop())
                     ISTORE_0, ISTORE_1, ISTORE_2, ISTORE_3 -> f.store(op.code - ISTORE_0.code, f.pop())
                     IINC -> f.store(arg, f.local(arg) + instruction.increment)
-                    POP -> f.pop()
-                    DUP -> f.push(f.peek())
-                    SWAP -> {
-                        val top = f.pop()
-                        val below = f.pop()
-                        f.push(top)
-                        f.push(below)
+                    POP -> f.popSlot()
+                    DUP -> f.pushSlot(f.top())
+                    DUP2, SWAP -> {
+                        val top = f.popSlot()
+                        val below = f.popSlot()
+                        if (op == DUP2) {
+                            f.pushSlot(below)
+                            f.pushSlot(top)
+                            f.pushSlot(below)
+                            f.pushSlot(top)
+                        } else {
+                            f.pushSlot(top)
+                            f.pushSlot(below)
+                        }
                     }
+                    ACONST_NULL -> f.pushSlot(Slot.Null)
+                    ALOAD, ALOAD_0, ALOAD_1, ALOAD_2, ALOAD_3 ->
+                        f.pushSlot(f.slot(if (op == ALOAD) arg else op.code - ALOAD_0.code).reference())
+                    ASTORE, ASTORE_0, ASTORE_1, ASTORE_2, ASTORE_3 ->
+                        f.storeSlot(if (op == ASTORE) arg else op.code - ASTORE_0.code, f.popRef())
+                    NEWARRAY -> f.pushSlot(heap.allocate(arg, f.pop()))
+                    ARRAYLENGTH -> f.push(heap.length(f.popRef()))
+                    IALOAD, BALOAD, CALOAD, SALOAD -> {
+                        val index = f.pop()
+                        f.push(heap.load(f.popRef(), index, op))
+                    }
+                    IASTORE, BASTORE, CASTORE, SASTORE -> {
+                        val value = f.pop()
+                        val index = f.pop()
+                        heap.store(f.popRef(), index, op, value)
+                    }
+                    IFNULL, IFNONNULL -> if ((f.popRef() == Slot.Null) == (op == IFNULL)) f.pc = arg
+                    IF_ACMPEQ, IF_ACMPNE -> if ((f.popRef() == f.popRef()) == (op == IF_ACMPEQ)) f.pc = arg
                     INEG -> f.push(-f.pop())
                     I2B -> f.push(f.pop().toByte().toInt())
                     I2C -> f.push(f.pop() and 65535)
@@ -73,14 +105,21 @@ class BytecodeInterpreter(private val maxFrames: Int = 128, private val maxSteps
                         val target = requireNotNull(current.owner).resolve(arg)
                         val callee = JvmStackFrame(target.code, target)
                         for (i in checkNotNull(target.signature).parameterTypes.indices.reversed()) {
-                            callee.store(i, f.pop())
+                            callee.storeSlot(i, heap.checked(f.popSlot(), target.signature.parameterTypes[i]))
                         }
                         frames.addLast(callee)
+                    }
+                    ARETURN -> {
+                        val type = checkNotNull(current.signature).returnType
+                        check(type.descriptor in arrayTypes && frames.size > 1) { "Wrong return opcode" }
+                        val ref = heap.checked(f.popRef(), type)
+                        frames.removeLast()
+                        frames.last().pushSlot(ref)
                     }
                     IRETURN, RETURN -> {
                         val result = if (op == IRETURN) f.pop() else null
                         current.signature?.let {
-                            check((it.returnType.descriptor == "V") == (result == null)) { "Wrong return opcode" }
+                            check(it.returnType.descriptor == (if (result == null) "V" else "I")) { "Wrong return opcode" }
                         }
                         frames.removeLast()
                         if (frames.isEmpty()) return result

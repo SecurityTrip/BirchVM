@@ -9,42 +9,41 @@ class JvmStackFrame(
 
     var pc: Int = 0
 
-    val locals = IntArray(codeAttribute.maxLocals)
-
-    private val stack = IntArray(codeAttribute.maxStack)
-
+    private val locals = arrayOfNulls<Slot>(codeAttribute.maxLocals)
+    private val stack = arrayOfNulls<Slot>(codeAttribute.maxStack)
     private var sp = 0
 
-    fun push(value: Int) {
-        check(sp < stack.size) {
-            "Operand stack overflow"
-        }
+    fun push(value: Int) = pushSlot(Slot.Integer(value))
+    fun pop(): Int = popSlot().integer()
+    fun peek(): Int = top().integer()
 
+    internal fun pushSlot(value: Slot) {
+        check(sp < stack.size) { "Operand stack overflow" }
         stack[sp++] = value
     }
 
-    fun pop(): Int {
-        check(sp > 0) {
-            "Operand stack underflow"
-        }
-
-        return stack[--sp]
+    internal fun popSlot(): Slot {
+        val value = top()
+        stack[--sp] = null
+        return value
     }
 
-    fun peek(): Int {
-        check(sp > 0) {
-            "Operand stack is empty"
-        }
-
-        return stack[sp - 1]
+    internal fun top(): Slot {
+        check(sp > 0) { "Operand stack underflow" }
+        return checkNotNull(stack[sp - 1])
     }
 
-    internal fun local(index: Int): Int {
+    internal fun popRef() = popSlot().reference()
+
+    internal fun slot(index: Int): Slot {
         require(index in locals.indices) { "Invalid local $index" }
-        return locals[index]
+        return checkNotNull(locals[index]) { "Uninitialized local $index" }
     }
 
-    internal fun store(index: Int, value: Int) {
+    internal fun local(index: Int) = slot(index).integer()
+    internal fun store(index: Int, value: Int) = storeSlot(index, Slot.Integer(value))
+
+    internal fun storeSlot(index: Int, value: Slot) {
         require(index in locals.indices) { "Invalid local $index" }
         locals[index] = value
     }
@@ -66,6 +65,6 @@ class JvmStackFrame(
     }
 
     fun stackSnapshot(): List<Int> {
-        return stack.take(sp)
+        return stack.take(sp).map { checkNotNull(it).integer() }
     }
 }

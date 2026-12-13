@@ -3,6 +3,9 @@ package ru.securitytrip.vm
 import ru.securitytrip.enums.JvmOpcode
 import ru.securitytrip.enums.JvmOpcode.*
 
+private val JvmOpcode.shortBranch: Boolean
+    get() = code in IFEQ.code..GOTO.code || this == IFNULL || this == IFNONNULL
+
 internal data class Op(
     val opcode: JvmOpcode,
     val operand: Int = 0,
@@ -43,7 +46,7 @@ internal class Bytecode(private val bytes: ByteArray, private val label: String)
             }
         }
         for (op in ops.filterNotNull()) {
-            if (op.opcode.code in IFEQ.code..GOTO.code || op.opcode == GOTO_W ||
+            if (op.opcode.shortBranch || op.opcode == GOTO_W ||
                 op.opcode == TABLESWITCH || op.opcode == LOOKUPSWITCH) {
                 get(op.operand)
                 op.cases.values.forEach { get(it) }
@@ -63,7 +66,7 @@ internal class Bytecode(private val bytes: ByteArray, private val label: String)
         return when (op) {
             BIPUSH -> Op(op, u1().toByte().toInt())
             SIPUSH -> Op(op, u2().toShort().toInt())
-            LDC, ILOAD, ISTORE -> Op(op, u1())
+            LDC, ILOAD, ISTORE, ALOAD, ASTORE, NEWARRAY -> Op(op, u1())
             LDC_W, INVOKESTATIC -> Op(op, u2())
             IINC -> Op(op, u1(), u1().toByte().toInt())
             GOTO_W -> Op(op, pc + s4())
@@ -89,7 +92,7 @@ internal class Bytecode(private val bytes: ByteArray, private val label: String)
                 }
                 Op(op, default, cases = cases)
             }
-            else -> if (op.code in IFEQ.code..GOTO.code) Op(op, pc + u2().toShort()) else Op(op)
+            else -> if (op.shortBranch) Op(op, pc + u2().toShort()) else Op(op)
         }
     }
 }

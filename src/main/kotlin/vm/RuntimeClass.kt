@@ -21,8 +21,8 @@ class RuntimeClass(internal val file: ClassFile) {
             "Expected ordinary static method $label"
         }
         val signature = DescriptorParser.method(descriptor)
-        require(signature.parameterTypes.all { it.descriptor == "I" } &&
-            signature.returnType.descriptor in listOf("I", "V")) { "Unsupported signature $label" }
+        require(signature.parameterTypes.all { it.descriptor == "I" || it.descriptor in arrayTypes } &&
+            (signature.returnType.descriptor in listOf("I", "V") || signature.returnType.descriptor in arrayTypes)) { "Unsupported signature $label" }
         val code = CodeAttributeParser().parse(requireNotNull(info.codeAttribute), file.constantPool)
         require(code.maxLocals >= signature.parameterSlotCount)
         RuntimeMethod(this, label, signature, code)
