@@ -41,17 +41,30 @@ fn openjdk_vectors() {
     fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
-    assert!(vectors.lines().count() >= 395);
+    assert!(vectors.lines().count() >= 414);
+    let inputs = object_inputs();
+    let objects = classes(&inputs);
     for line in vectors.lines() {
         let mut parts = line.split_whitespace();
-        let data = fixture(parts.next().unwrap());
+        let name = parts.next().unwrap();
+        let data = fixture(name);
         let class = Class::parse(&data).unwrap();
         let method = parts.next().unwrap();
         let desc = parts.next().unwrap();
         let expected = parts.next().unwrap().parse::<i32>().unwrap();
         let args: Vec<i32> = parts.map(|v| v.parse().unwrap()).collect();
         assert_eq!(
-            vm.run(&class, method, desc, &args, 1_000_000),
+            vm.run_classes(
+                if name == "ObjectDemo" {
+                    &objects
+                } else {
+                    std::slice::from_ref(&class)
+                },
+                method,
+                desc,
+                &args,
+                1_000_000
+            ),
             Ok(Some(expected)),
             "{line}"
         );
@@ -155,4 +168,69 @@ fn malformed_array_operands() {
             Err(Error::TypeMismatch)
         );
     }
+}
+
+fn object_inputs() -> Vec<Vec<u8>> {
+    "ObjectDemo MathUtils CycleA CycleB Base Plus Times Link Operation NamedOperation"
+        .split_whitespace()
+        .map(fixture)
+        .collect()
+}
+
+fn classes(inputs: &[Vec<u8>]) -> Vec<Class<'_>> {
+    inputs
+        .iter()
+        .map(|bytes| Class::parse(bytes).unwrap())
+        .collect()
+}
+
+#[test]
+fn object_lifecycle() {
+    let inputs = object_inputs();
+    let set = classes(&inputs);
+    let mut vm = Vm::<16, 128, 64>::default();
+    for _ in 0..2 {
+        assert_eq!(
+            vm.run_classes(&set, "once", "()I", &[], 1000),
+            Ok(Some(1025))
+        );
+        assert_eq!(
+            vm.run_classes(&set, "cycle", "()I", &[], 1000),
+            Ok(Some(32))
+        );
+        assert_eq!(
+            vm.run_classes(&set, "calculate", "(I)I", &[10], 1000),
+            Ok(Some(110))
+        );
+        assert_eq!(
+            vm.run_classes(&set, "evaluate", "(I)I", &[3], 1000),
+            Ok(Some(32))
+        );
+        assert_eq!(
+            vm.run_classes(&set, "evaluate", "(I)I", &[-3], 1000),
+            Ok(Some(-18))
+        );
+        assert_eq!(
+            vm.run_classes(&set, "badCast", "()I", &[], 1000),
+            Err(Error::ClassCast)
+        );
+        assert_eq!(
+            vm.run_classes(&set, "missing", "()I", &[], 1000),
+            Err(Error::NullPointer)
+        );
+    }
+    assert_eq!(
+        Vm::<16, 128, 3>::default().run_classes(&set, "once", "()I", &[], 1000),
+        Err(Error::HeapLimit)
+    );
+    assert_eq!(
+        vm.run(&set[0], "once", "()I", &[], 1000),
+        Err(Error::ExternalCall)
+    );
+    let duplicate_inputs = [inputs[0].clone(), inputs[0].clone()];
+    let duplicates = classes(&duplicate_inputs);
+    assert_eq!(
+        vm.run_classes(&duplicates, "once", "()I", &[], 1000),
+        Err(Error::DuplicateClass)
+    );
 }

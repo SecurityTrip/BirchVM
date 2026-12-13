@@ -75,10 +75,11 @@ class ExecutionTest {
 
     @Test fun differential() {
         val lines = java.io.File(System.getProperty("oracle")).readLines()
-        assertTrue(lines.size >= 395)
+        assertTrue(lines.size >= 414)
         for (line in lines) {
             val parts = line.split(" ")
-            val method = load(parts[0]).method(parts[1], parts[2])
+            val owner = if (parts[0] == "ObjectDemo") objectDemo else load(parts[0])
+            val method = owner.method(parts[1], parts[2])
             val args = parts.drop(4).map(String::toInt).toIntArray()
             assertEquals(parts[3].toInt(), vm.execute(method, args), line)
         }

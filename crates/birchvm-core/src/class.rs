@@ -50,6 +50,10 @@ pub struct Class<'a> {
     pool: [usize; 1024],
     methods: [usize; METHODS],
     name: &'a [u8],
+    pub(crate) parent: &'a [u8],
+    pub(crate) flags: usize,
+    pub(crate) interfaces: &'a [u8],
+    pub(crate) fields: Reader<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,12 +63,14 @@ pub(crate) struct Method<'a> {
     pub stack: usize,
     pub args: usize,
     pub params: &'a [u8],
-    pub returns: Kind,
+    pub returns: Kind<'a>,
+    pub owner: usize,
+    pub flags: usize,
     pub id: usize,
 }
 
 impl<'a> Class<'a> {
-    /// Index a single ordinary class. Names and descriptors are compared as raw bytes.
+    /// Index a class or interface. Names and descriptors are compared as raw bytes.
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let mut r = Reader::new(data);
         if r.take(4)? != b"\xca\xfe\xba\xbe" || r.int()? != 52 {
@@ -75,6 +81,10 @@ impl<'a> Class<'a> {
             pool: [0; 1024],
             methods: [0; METHODS],
             name: &[],
+            parent: &[],
+            flags: 0,
+            interfaces: &[],
+            fields: r,
         };
         let count = r.short()?;
         if count == 0 || count > class.pool.len() {
@@ -102,15 +112,16 @@ impl<'a> Class<'a> {
         }
         let flags = r.short()?;
         class.name = class.class_name(r.short()?)?;
-        if flags & 0x200 != 0
-            || class.class_name(r.short()?)? != b"java/lang/Object"
-            || r.short()? != 0
-        {
-            return Err(UnsupportedClass);
+        class.flags = flags;
+        class.parent = class.class_name(r.short()?)?;
+        let n = r.short()?;
+        if n > 32 {
+            return Err(ClassLimit);
         }
+        class.interfaces = r.take(n * 2)?;
+        class.fields = r;
         for _ in 0..r.short()? {
-            r.take(6)?;
-            class.attributes(&mut r)?;
+            class.field(&mut r)?;
         }
         let count = r.short()?;
         if count > METHODS {
@@ -118,10 +129,11 @@ impl<'a> Class<'a> {
         }
         for i in 0..count {
             class.methods[i] = r.pos;
-            r.short()?;
-            if class.utf(r.short()?)? == b"<clinit>" {
+            let access = r.short()?;
+            if flags & 0x200 != 0 && access & (0x8 | 0x400) == 0 {
                 return Err(UnsupportedClass);
             }
+            class.utf(r.short()?)?;
             class.utf(r.short()?)?;
             class.attributes(&mut r)?;
         }
@@ -157,7 +169,7 @@ impl<'a> Class<'a> {
         let n = r.short()?;
         r.take(n)
     }
-    fn class_name(&self, index: usize) -> Result<&'a [u8]> {
+    pub(crate) fn class_name(&self, index: usize) -> Result<&'a [u8]> {
         self.utf(self.entry(index, 7)?.short()?)
     }
     /// Internal class name in class-file modified UTF-8.
@@ -167,15 +179,57 @@ impl<'a> Class<'a> {
     pub(crate) fn integer(&self, index: usize) -> Result<i32> {
         self.entry(index, 3)?.int()
     }
-    pub(crate) fn resolve(&self, index: usize) -> Result<Method<'a>> {
-        let mut reference = self.entry(index, 10)?;
-        if self.class_name(reference.short()?)? != self.name {
-            return Err(ExternalCall);
+    pub(crate) fn field(&self, r: &mut Reader<'a>) -> Result<Field<'a>> {
+        let flags = r.short()?;
+        let name = self.utf(r.short()?)?;
+        let desc = self.utf(r.short()?)?;
+        let mut rest = desc;
+        let kind = Kind::read(&mut rest)?;
+        if !rest.is_empty() || kind == Kind::Void {
+            return Err(Signature);
         }
-        let mut pair = self.entry(reference.short()?, 12)?;
-        self.method(self.utf(pair.short()?)?, self.utf(pair.short()?)?)
+        let mut constant = None;
+        for _ in 0..r.short()? {
+            let attr = self.utf(r.short()?)?;
+            let data = r.block()?;
+            if attr == b"ConstantValue" {
+                if data.len() != 2 || kind != Kind::Int || constant.is_some() {
+                    return Err(Format);
+                }
+                constant = Some(self.integer(Reader::new(data).short()?)?);
+            }
+        }
+        Ok(Field {
+            name,
+            desc,
+            kind,
+            is_static: flags & 8 != 0,
+            constant,
+        })
     }
-    pub(crate) fn method(&self, name: &[u8], descriptor: &[u8]) -> Result<Method<'a>> {
+    pub(crate) fn member(&self, index: usize, opcode: u8) -> Result<Member<'a>> {
+        let tag = match opcode {
+            0xb2..=0xb5 => 9,
+            0xb9 => 11,
+            0xb8 if self.entry(index, 11).is_ok() => 11,
+            _ => 10,
+        };
+        let mut reference = self.entry(index, tag)?;
+        let owner = self.class_name(reference.short()?)?;
+        let mut pair = self.entry(reference.short()?, 12)?;
+        Ok(Member {
+            owner,
+            name: self.utf(pair.short()?)?,
+            desc: self.utf(pair.short()?)?,
+            interface: tag == 11,
+        })
+    }
+    pub(crate) fn method(
+        &self,
+        owner: usize,
+        name: &[u8],
+        descriptor: &[u8],
+    ) -> Result<Method<'a>> {
         for (id, &pos) in self.methods.iter().enumerate() {
             if pos == 0 {
                 break;
@@ -190,11 +244,11 @@ impl<'a> Class<'a> {
             if candidate != name || signature != descriptor {
                 continue;
             }
-            if flags & (0x8 | 0x20 | 0x100 | 0x400) != 8 {
+            if flags & (0x20 | 0x100) != 0 {
                 return Err(Signature);
             }
             let mut rest = signature.strip_prefix(b"(").ok_or(Signature)?;
-            let mut args = 0;
+            let mut args = usize::from(flags & 8 == 0);
             while !rest.starts_with(b")") {
                 if Kind::read(&mut rest)? == Kind::Void || args >= 255 {
                     return Err(Signature);
@@ -206,6 +260,19 @@ impl<'a> Class<'a> {
             let returns = Kind::read(&mut rest)?;
             if !rest.is_empty() {
                 return Err(Signature);
+            }
+            if flags & 0x400 != 0 {
+                return Ok(Method {
+                    code: &[],
+                    locals: 0,
+                    stack: 0,
+                    args,
+                    params,
+                    returns,
+                    id,
+                    owner,
+                    flags,
+                });
             }
             let mut c = Reader::new(self.attributes(&mut r)?.ok_or(Format)?);
             let stack = c.short()?;
@@ -224,8 +291,24 @@ impl<'a> Class<'a> {
                 params,
                 returns,
                 id,
+                owner,
+                flags,
             });
         }
         Err(MissingMethod)
     }
+}
+
+pub(crate) struct Member<'a> {
+    pub owner: &'a [u8],
+    pub name: &'a [u8],
+    pub desc: &'a [u8],
+    pub interface: bool,
+}
+pub(crate) struct Field<'a> {
+    pub name: &'a [u8],
+    pub desc: &'a [u8],
+    pub kind: Kind<'a>,
+    pub is_static: bool,
+    pub constant: Option<i32>,
 }

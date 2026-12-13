@@ -6,6 +6,7 @@ mod class;
 mod decode;
 mod engine;
 mod heap;
+mod runtime;
 pub use class::Class;
 pub use engine::Vm;
 
@@ -18,6 +19,12 @@ pub enum Error {
     MethodLimit,
     PoolIndex(usize),
     UnsupportedClass,
+    ClassLimit,
+    DuplicateClass,
+    CircularHierarchy,
+    FieldLimit,
+    MissingField,
+    ClassCast,
     Signature,
     ExternalCall,
     MissingMethod,

@@ -1,4 +1,5 @@
 use crate::heap::{Heap, Kind, Slot};
+use crate::runtime::{CLASSES, OBJECT, Runtime};
 use crate::{
     Class,
     Error::*,
@@ -20,15 +21,18 @@ impl<'a> Frame<'a> {
         method: Method<'a>,
         base: usize,
         slots: &mut [Slot],
-        checked: &mut [bool; METHODS],
+        checked: &mut [[bool; METHODS]; CLASSES],
     ) -> Result<Self> {
+        if method.flags & 0x400 != 0 {
+            return Err(MissingMethod);
+        }
         let sp = base + method.locals;
         if sp + method.stack > slots.len() {
             return Err(SlotLimit);
         }
-        if !checked[method.id] {
+        if !checked[method.owner][method.id] {
             decode::validate(method.code)?;
-            checked[method.id] = true;
+            checked[method.owner][method.id] = true;
         }
         slots[base + method.args..sp].fill(Slot::Empty);
         Ok(Self {
@@ -94,10 +98,27 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         args: &[i32],
         steps: usize,
     ) -> Result<Option<i32>> {
-        let method = class.method(name.as_bytes(), descriptor.as_bytes())?;
+        self.run_classes(core::slice::from_ref(class), name, descriptor, args, steps)
+    }
+
+    /// Link a closed class set. The first class supplies the public entry point.
+    /// Each run owns fresh static state and heap storage.
+    pub fn run_classes(
+        &mut self,
+        classes: &[Class<'_>],
+        name: &str,
+        descriptor: &str,
+        args: &[i32],
+        steps: usize,
+    ) -> Result<Option<i32>> {
+        let mut rt = Runtime::link(classes)?;
+        let method = rt.lookup(0, name.as_bytes(), descriptor.as_bytes())?;
+        if method.flags & 8 == 0 || name.starts_with('<') {
+            return Err(Signature);
+        }
         if method.args != args.len()
-            || method.params.contains(&b'[')
-            || matches!(method.returns, Kind::Array(_))
+            || method.params.iter().any(|&v| v != b'I')
+            || !matches!(method.returns, Kind::Int | Kind::Void)
         {
             return Err(Signature);
         }
@@ -105,7 +126,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
             return Err(FrameLimit);
         }
         let s = &mut self.slots;
-        let mut checked = [false; METHODS];
+        let mut checked = [[false; METHODS]; CLASSES];
         let mut f = Frame::enter(method, 0, s, &mut checked)?;
         for (cell, &arg) in s.iter_mut().zip(args) {
             *cell = Slot::Int(arg);
@@ -116,7 +137,27 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         };
         let mut callers = [f; FRAMES];
         let mut depth = 0;
+        let mut pending = Some(method.owner);
         for _ in 0..steps {
+            // Reserve subclass frames first. Superclass initializers execute
+            // above them, using the same frame and instruction limits.
+            while let Some(id) = pending.take() {
+                if !rt.needs_init(id) {
+                    break;
+                }
+                let (parent, init) = rt.begin(id)?;
+                pending = parent;
+                if let Some(init) = init {
+                    if depth + 1 >= FRAMES {
+                        return Err(FrameLimit);
+                    }
+                    callers[depth] = f;
+                    depth += 1;
+                    f = Frame::enter(init, f.sp, s, &mut checked)?;
+                }
+            }
+            let class = &classes[f.method.owner];
+            let pc = f.pc;
             let mut reader = Reader {
                 data: f.method.code,
                 pos: f.pc,
@@ -208,6 +249,13 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     f.push_slot(s, value)?;
                     f.push_slot(s, value)?;
                 }
+                0x5a => {
+                    let b = f.pop_slot(s)?;
+                    let a = f.pop_slot(s)?;
+                    for v in [b, a, b] {
+                        f.push_slot(s, v)?
+                    }
+                }
                 0x5c | 0x5f => {
                     let b = f.pop_slot(s)?;
                     let a = f.pop_slot(s)?;
@@ -266,30 +314,125 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     f.pop(s)?;
                     f.pc = a;
                 }
-                0xb8 => {
-                    if depth + 1 >= FRAMES {
-                        return Err(FrameLimit);
+                0xbb => {
+                    let id = rt.id(class.class_name(a)?)?;
+                    let size = rt.size(id)?;
+                    if rt.needs_init(id) {
+                        f.pc = pc;
+                        pending = Some(id);
+                        continue;
                     }
-                    let target = class.resolve(a)?;
+                    f.push_slot(s, heap.instance(id, size)?)?;
+                }
+                0xc0 | 0xc1 => {
+                    let value = f.pop_slot(s)?;
+                    let yes = rt.matches(&heap, value, class.class_name(a)?)?;
+                    if op.byte == 0xc1 {
+                        f.push(s, i32::from(yes))?
+                    } else if yes || value == Slot::Null {
+                        f.push_slot(s, value)?
+                    } else {
+                        return Err(ClassCast);
+                    }
+                }
+                0xb2..=0xb5 => {
+                    let member = class.member(a, op.byte)?;
+                    let is_static = op.byte <= 0xb3;
+                    let field = rt.field(&member, is_static)?;
+                    if is_static && rt.needs_init(field.owner) {
+                        f.pc = pc;
+                        pending = Some(field.owner);
+                        continue;
+                    }
+                    let value = if matches!(op.byte, 0xb3 | 0xb5) {
+                        let v = f.pop_slot(s)?;
+                        rt.check(&heap, v, field.kind)?;
+                        Some(v)
+                    } else {
+                        None
+                    };
+                    if is_static {
+                        if let Some(v) = value {
+                            rt.statics[field.index] = v
+                        } else {
+                            f.push_slot(s, rt.statics[field.index])?
+                        }
+                    } else {
+                        let receiver = f.pop_slot(s)?;
+                        rt.receiver(&heap, receiver, field.owner)?;
+                        let cell = heap.field(receiver, field.index)?;
+                        if let Some(v) = value {
+                            *cell = match v {
+                                Slot::Int(i) => i,
+                                Slot::Null => 0,
+                                Slot::Ref(offset) => i32::try_from(offset)
+                                    .ok()
+                                    .and_then(|i| i.checked_add(1))
+                                    .ok_or(HeapLimit)?,
+                                Slot::Empty => return Err(TypeMismatch),
+                            };
+                        } else {
+                            let v = if field.kind == Kind::Int {
+                                Slot::Int(*cell)
+                            } else if *cell == 0 {
+                                Slot::Null
+                            } else {
+                                Slot::Ref((*cell - 1) as u32)
+                            };
+                            f.push_slot(s, v)?;
+                        }
+                    }
+                }
+                0xb6..=0xb9 => {
+                    let member = class.member(a, op.byte)?;
+                    if op.byte == 0xb7
+                        && member.owner == OBJECT
+                        && member.name == b"<init>"
+                        && member.desc == b"()V"
+                    {
+                        heap.actual(f.pop_slot(s)?)?;
+                        continue;
+                    }
+                    let mut target = rt.declared(&member, op.byte)?;
+                    let instance = op.byte != 0xb8;
                     if f.sp - f.base - f.method.locals < target.args {
                         return Err(OperandStack);
                     }
-                    // The caller's argument slice becomes the callee's first locals.
-                    let mut params = target.params;
-                    for &arg in &s[f.sp - target.args..f.sp] {
-                        heap.check(arg, Kind::read(&mut params)?)?;
+                    let base = f.sp - target.args;
+                    if instance {
+                        if op.byte == 0xb9 && op.count != target.args {
+                            return Err(Signature);
+                        }
+                        let actual = rt.receiver(&heap, s[base], rt.id(member.owner)?)?;
+                        if op.byte != 0xb7 {
+                            target = rt.lookup(actual, member.name, member.desc)?;
+                            if target.flags & 8 != 0 {
+                                return Err(Signature);
+                            }
+                        }
+                    } else if rt.needs_init(target.owner) {
+                        f.pc = pc;
+                        pending = Some(target.owner);
+                        continue;
                     }
-                    f.sp -= target.args;
+                    if depth + 1 >= FRAMES {
+                        return Err(FrameLimit);
+                    }
+                    let mut params = target.params;
+                    for &arg in &s[base + usize::from(instance)..f.sp] {
+                        rt.check(&heap, arg, Kind::read(&mut params)?)?;
+                    }
+                    f.sp = base;
                     callers[depth] = f;
                     depth += 1;
-                    f = Frame::enter(target, f.sp, s, &mut checked)?;
+                    f = Frame::enter(target, base, s, &mut checked)?;
                 }
                 0xac | 0xb0 | 0xb1 => {
                     let value = match (op.byte, f.method.returns) {
                         (0xb1, Kind::Void) => None,
-                        (0xac, Kind::Int) | (0xb0, Kind::Array(_)) => {
+                        (0xac, Kind::Int) | (0xb0, Kind::Array(_) | Kind::Object(_)) => {
                             let value = f.pop_slot(s)?;
-                            heap.check(value, f.method.returns)?;
+                            rt.check(&heap, value, f.method.returns)?;
                             Some(value)
                         }
                         _ => return Err(Return),

@@ -22,7 +22,7 @@ impl Slot {
             _ => Err(TypeMismatch),
         }
     }
-    fn offset(self) -> Result<usize> {
+    pub fn offset(self) -> Result<usize> {
         match self {
             Self::Ref(i) => Ok(i as usize),
             Self::Null => Err(NullPointer),
@@ -32,15 +32,23 @@ impl Slot {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub(crate) enum Kind<'a> {
+    Object(&'a [u8]),
     Int,
     Array(i32),
     Void,
 }
 
-impl Kind {
-    pub fn read(input: &mut &[u8]) -> Result<Self> {
+impl<'a> Kind<'a> {
+    pub fn read(input: &mut &'a [u8]) -> Result<Self> {
         let (kind, rest) = match *input {
+            [b'L', tail @ ..] => {
+                let end = tail.iter().position(|&b| b == b';').ok_or(Signature)?;
+                if end == 0 || tail[..end].iter().any(|b| matches!(*b, b'.' | b'[')) {
+                    return Err(Signature);
+                }
+                (Self::Object(&tail[..end]), &tail[end + 1..])
+            }
             [b'I', rest @ ..] => (Self::Int, rest),
             [b'V', rest @ ..] => (Self::Void, rest),
             [b'[', t, rest @ ..] => {
@@ -68,24 +76,43 @@ pub(crate) struct Heap<'a> {
 }
 
 impl Heap<'_> {
-    pub fn check(&self, value: Slot, kind: Kind) -> Result<()> {
-        match (value, kind) {
-            (Slot::Int(_), Kind::Int) | (Slot::Null, Kind::Array(_)) => Ok(()),
-            (Slot::Ref(i), Kind::Array(k)) if self.words.get(i as usize) == Some(&k) => Ok(()),
-            _ => Err(TypeMismatch),
+    pub fn tag(&self, reference: Slot) -> Result<i32> {
+        self.words
+            .get(reference.offset()?)
+            .copied()
+            .ok_or(TypeMismatch)
+    }
+    pub fn actual(&self, reference: Slot) -> Result<usize> {
+        let tag = self.tag(reference)?;
+        if tag >= 0 {
+            return Err(TypeMismatch);
         }
+        Ok((!tag) as usize)
+    }
+    pub fn instance(&mut self, id: usize, count: usize) -> Result<Slot> {
+        self.block(!(id as i32), count as i32)
+    }
+    pub fn field(&mut self, reference: Slot, index: usize) -> Result<&mut i32> {
+        let base = reference.offset()?;
+        if self.tag(reference)? >= 0 || index >= self.words[base + 1] as usize {
+            return Err(TypeMismatch);
+        }
+        self.words.get_mut(base + 2 + index).ok_or(TypeMismatch)
     }
 
     pub fn allocate(&mut self, kind: usize, n: i32) -> Result<Slot> {
         if !matches!(kind, 4 | 5 | 8..=10) {
             return Err(UnsupportedArray);
         }
+        self.block(kind as i32, n)
+    }
+    fn block(&mut self, kind: i32, n: i32) -> Result<Slot> {
         let length = usize::try_from(n).map_err(|_| NegativeArraySize)?;
         let base = self.used;
         let end = base.checked_add(2 + length).ok_or(HeapLimit)?;
         let handle = u32::try_from(base).map_err(|_| HeapLimit)?;
         let block = self.words.get_mut(base..end).ok_or(HeapLimit)?;
-        block[0] = kind as i32;
+        block[0] = kind;
         block[1] = n;
         block[2..].fill(0);
         self.used = end;
@@ -93,6 +120,9 @@ impl Heap<'_> {
     }
 
     pub fn length(&self, reference: Slot) -> Result<i32> {
+        if self.tag(reference)? < 0 {
+            return Err(TypeMismatch);
+        }
         Ok(self.words[reference.offset()? + 1])
     }
 

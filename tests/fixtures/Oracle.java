@@ -7,10 +7,14 @@ public class Oracle {
     }
 
     private static void write(java.io.PrintStream out) {
+        out.println("ObjectDemo cycle ()I " + ObjectDemo.cycle());
+        out.println("ObjectDemo calculate (I)I " + ObjectDemo.calculate(10) + " 10");
         int[] values = {Integer.MIN_VALUE, -50000, -1, 0, 1, 5, 100000, Integer.MAX_VALUE};
         for (int n : new int[]{0, 1, 2, 10, 100, 1024, 4094})
             out.println("ArraySum calculate (I)I " + ArraySum.calculate(n) + " " + n);
         for (int a : values) {
+            out.println("ObjectDemo evaluate (I)I " + ObjectDemo.evaluate(a) + " " + a);
+            out.println("ObjectDemo graph (I)I " + ObjectDemo.graph(a) + " " + a);
             out.println("ArraySum alias (I)I " + ArraySum.alias(a) + " " + a);
             out.println("ArraySum narrow (I)I " + ArraySum.narrow(a) + " " + a);
             out.println("Profile dense (I)I " + Profile.dense(a) + " " + a);
@@ -30,5 +34,6 @@ public class Oracle {
         }
         for (int i = 0; i <= 2; i++)
             out.println("Wide calculate (I)I " + Wide.calculate(i) + " " + i);
+        out.println("ObjectDemo once ()I " + ObjectDemo.once());
     }
 }
