@@ -20,10 +20,12 @@ class BinaryReader(input: InputStream) : AutoCloseable {
     }
 
     fun readBytes(count: Int): ByteArray {
-        val bytes = ByteArray(count)
-        stream.readFully(bytes)
-        return bytes
+        require(count in 0..16_777_216) { "Invalid block size: $count" }
+        return stream.readNBytes(count).also { require(it.size == count) { "Truncated block" } }
     }
+
+    /** Reject trailing bytes in a complete structure. */
+    fun requireEnd() = require(stream.read() == -1) { "Trailing bytes" }
 
     fun readInt(): Int = stream.readInt()
 

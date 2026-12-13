@@ -46,6 +46,7 @@ class CodeAttributeParser {
                 constantPool
             )
 
+            reader.requireEnd()
             return CodeAttribute(
                 maxStack = maxStack,
                 maxLocals = maxLocals,

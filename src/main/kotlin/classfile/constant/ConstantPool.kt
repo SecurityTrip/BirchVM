@@ -15,23 +15,25 @@ class ConstantPool(
             ?: error("Empty constant pool entry: $index")
     }
 
+    internal inline fun <reified T : ConstantPoolEntry> entry(index: Int): T =
+        this[index] as? T ?: error("Expected ${T::class.simpleName} at #$index")
+
     fun getUtf8(index: Int): String {
-        val entry = this[index] as ConstantPoolEntry.Utf8
+        val entry = entry<ConstantPoolEntry.Utf8>(index)
 
         return entry.value
     }
 
     fun getClassName(index: Int): String {
-        val entry = this[index] as ConstantPoolEntry.Class
+        val entry = entry<ConstantPoolEntry.Class>(index)
 
         return getUtf8(entry.nameIndex)
     }
 
     fun getMethodRef(index: Int): ResolvedMethod {
-        val entry = this[index] as ConstantPoolEntry.MethodRef
+        val entry = entry<ConstantPoolEntry.MethodRef>(index)
 
-        val nameAndType = this[entry.nameAndTypeIndex]
-                as ConstantPoolEntry.NameAndType
+        val nameAndType = entry<ConstantPoolEntry.NameAndType>(entry.nameAndTypeIndex)
 
         return ResolvedMethod(
             className = getClassName(entry.classIndex),

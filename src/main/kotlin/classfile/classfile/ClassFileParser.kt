@@ -17,7 +17,8 @@ class ClassFileParser {
     private val constantPoolParser = ConstantPoolParser()
 
     fun parse(file: File): ClassFile {
-        BinaryReader(file.inputStream()).use { reader ->
+        require(file.length() in 1..16_777_216L) { "Invalid class size" }
+        BinaryReader(file.inputStream().buffered()).use { reader ->
 
             val magic = reader.readU4()
 
@@ -27,6 +28,7 @@ class ClassFileParser {
 
             val minorVersion = reader.readU2()
             val majorVersion = reader.readU2()
+            require(majorVersion == 52 && minorVersion == 0) { "Expected class version 52.0" }
             val constantPoolCount = reader.readU2()
 
             val constantPool = ConstantPool(
@@ -63,6 +65,7 @@ class ClassFileParser {
                 constantPool
             )
 
+            reader.requireEnd()
             return ClassFile(
                 magic = magic,
                 minorVersion = minorVersion,
