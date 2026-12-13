@@ -1,0 +1,12 @@
+[package]
+name = "birchvm-cli"
+version = "0.0.4-dev"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "birchvm"
+path = "src/main.rs"
+
+[dependencies]
+birchvm-core = { path = "../birchvm-core" }

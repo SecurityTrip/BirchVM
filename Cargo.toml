@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/birchvm-core", "crates/birchvm-cli"]
+resolver = "3"
