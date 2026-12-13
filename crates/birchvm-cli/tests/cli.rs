@@ -1,11 +1,14 @@
 use std::process::Command;
+#[path = "../../../tests/fixtures.rs"]
+mod fixtures;
 
 #[test]
 fn run_sample() {
+    fixtures::prepare();
     let output = Command::new(env!("CARGO_BIN_EXE_birchvm"))
         .args([
             "run",
-            "../../samples/Main.class",
+            "../../build/fixtures/Arithmetic.class",
             "--method",
             "calculate",
             "--descriptor",

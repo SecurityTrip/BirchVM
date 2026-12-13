@@ -1,12 +1,14 @@
 use birchvm_core::{Class, Error, Vm};
 use std::fs;
 
-const SAMPLE: &[u8] = include_bytes!("../../../samples/Main.class");
+#[path = "../../../tests/fixtures.rs"]
+mod fixtures;
 
 #[test]
 fn existing_class_and_slot_bounds() {
-    let class = Class::parse(SAMPLE).unwrap();
-    assert_eq!(class.name(), b"Main");
+    let sample = fixture("Arithmetic");
+    let class = Class::parse(&sample).unwrap();
+    assert_eq!(class.name(), b"Arithmetic");
     assert_eq!(
         Vm::<1, 5>::default().run(&class, "calculate", "(II)I", &[10, 20], 100),
         Ok(Some(150))
@@ -23,18 +25,20 @@ fn existing_class_and_slot_bounds() {
 
 #[test]
 fn rejects_truncated_class() {
-    for n in 0..SAMPLE.len() {
-        assert!(Class::parse(&SAMPLE[..n]).is_err(), "prefix {n}")
+    let sample = fixture("Arithmetic");
+    for n in 0..sample.len() {
+        assert!(Class::parse(&sample[..n]).is_err(), "prefix {n}")
     }
 }
 
 fn fixture(name: &str) -> Vec<u8> {
+    fixtures::prepare();
     fs::read(format!("../../build/fixtures/{name}.class")).expect("Run gradlew oracle first")
 }
 
 #[test]
-#[ignore = "requires gradlew oracle; run cargo test --workspace -- --include-ignored"]
 fn openjdk_vectors() {
+    fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
     assert!(vectors.lines().count() >= 372);
@@ -55,7 +59,6 @@ fn openjdk_vectors() {
 }
 
 #[test]
-#[ignore = "requires gradlew oracle; run cargo test --workspace -- --include-ignored"]
 fn failures_and_reuse() {
     let mut vm = Vm::<4, 64>::default();
     let data = fixture("RecursiveFactorial");
@@ -90,7 +93,6 @@ fn failures_and_reuse() {
 }
 
 #[test]
-#[ignore = "requires gradlew oracle; run cargo test --workspace -- --include-ignored"]
 fn branch_into_operand() {
     let mut bytes = fixture("Factorial");
     // Retarget javac's loop back edge to the first byte of its own offset.

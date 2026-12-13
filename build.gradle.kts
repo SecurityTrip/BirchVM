@@ -1,6 +1,9 @@
 plugins {
+    application
     kotlin("jvm") version "2.4.21"
 }
+
+application { mainClass.set("ru.securitytrip.MainKt") }
 
 group = "ru.securitytrip"
 version = "1.0-SNAPSHOT"
@@ -47,6 +50,8 @@ val oracle = tasks.register<JavaExec>("oracle") {
     outputs.file(vectors)
     args(vectors.get().asFile)
 }
+
+tasks.named("run") { dependsOn(compileFixtures) }
 
 tasks.test {
     dependsOn(oracle)

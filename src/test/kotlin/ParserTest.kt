@@ -10,8 +10,8 @@ internal fun fixture(name: String) = File(System.getProperty("fixtures"), "$name
 
 class ParserTest {
     @Test fun originalSample() {
-        val file = ClassFileParser().parse(File("samples/Main.class"))
-        assertEquals("Main", file.className)
+        val file = ClassFileParser().parse(fixture("Arithmetic"))
+        assertEquals("Arithmetic", file.className)
         assertEquals("java/lang/Object", file.superClassName)
         val method = file.findMethod("calculate", "(II)I")!!
         val code = CodeAttributeParser().parse(method.codeAttribute!!, file.constantPool)

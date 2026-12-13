@@ -56,6 +56,22 @@ class ExecutionTest {
         assertEquals(Int.MIN_VALUE, vm.execute(div, intArrayOf(Int.MIN_VALUE, -1)))
     }
 
+    @Test fun malformedBytecode() {
+        val file = ClassFileParser().parse(fixture("Factorial"))
+        val attribute = file.findMethod("calculate", "(I)I")!!.codeAttribute!!
+        val code = ru.securitytrip.classfile.code.CodeAttributeParser().parse(attribute, file.constantPool)
+        val jump = code.code.indexOf(0xa7.toByte())
+        assertTrue(jump >= 0)
+        val badTarget = code.code.copyOf().apply {
+            this[jump + 1] = 0
+            this[jump + 2] = 1
+        }
+        assertContains(assertFails { vm.execute(code.copy(code = badTarget)) }.message!!, "boundary")
+        val truncated = code.code.copyOf(jump + 2)
+        assertContains(assertFails { vm.execute(code.copy(code = truncated)) }.message!!, "Truncated")
+        assertContains(assertFails { vm.execute(code.copy(maxLocals = 1), intArrayOf(5)) }.message!!, "Invalid local")
+    }
+
     @Test fun differential() {
         val lines = java.io.File(System.getProperty("oracle")).readLines()
         assertTrue(lines.size >= 50)
