@@ -18,14 +18,40 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Force javac to emit both wide pool indices and jumps beyond signed short range.
+val wideSource = layout.buildDirectory.file("generated/fixtures/Wide.java")
+val generateWide = tasks.register("generateWide") {
+    outputs.file(wideSource)
+    doLast {
+        wideSource.get().asFile.writeText(buildString {
+            appendLine("public class Wide { public static int calculate(int n) { int x = 0;")
+            repeat(300) { appendLine("x += ${100000 + it};") }
+            appendLine("while (n-- > 0) {")
+            repeat(11000) { appendLine("x++;") }
+            appendLine("} return x; } }")
+        })
+    }
+}
+
 val compileFixtures = tasks.register<JavaCompile>("compileFixtures") {
-    source("tests/fixtures")
+    source("tests/fixtures", generateWide)
     classpath = files()
     options.release.set(8)
     destinationDirectory.set(layout.buildDirectory.dir("fixtures"))
 }
 
+val vectors = layout.buildDirectory.file("oracle.txt")
+val oracle = tasks.register<JavaExec>("oracle") {
+    classpath = files(compileFixtures)
+    mainClass.set("Oracle")
+    outputs.file(vectors)
+    args(vectors.get().asFile)
+}
+
 tasks.test {
+    dependsOn(oracle)
+    inputs.files(compileFixtures, vectors)
+    systemProperty("oracle", vectors.get().asFile)
     useJUnitPlatform()
     dependsOn(compileFixtures)
     systemProperty("fixtures", compileFixtures.get().destinationDirectory.get().asFile)

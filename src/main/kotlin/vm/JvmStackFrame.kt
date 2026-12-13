@@ -3,7 +3,8 @@ package ru.securitytrip.vm
 import ru.securitytrip.classfile.code.CodeAttribute
 
 class JvmStackFrame(
-    val codeAttribute: CodeAttribute
+    val codeAttribute: CodeAttribute,
+    internal val method: RuntimeMethod? = null
 ) {
 
     var pc: Int = 0
@@ -38,12 +39,23 @@ class JvmStackFrame(
         return stack[sp - 1]
     }
 
+    internal fun local(index: Int): Int {
+        require(index in locals.indices) { "Invalid local $index" }
+        return locals[index]
+    }
+
+    internal fun store(index: Int, value: Int) {
+        require(index in locals.indices) { "Invalid local $index" }
+        locals[index] = value
+    }
+
     fun readU1(): Int {
+        check(pc in codeAttribute.code.indices)
         return codeAttribute.code[pc++].toInt() and 0xFF
     }
 
     fun readS1(): Int {
-        return codeAttribute.code[pc++].toInt()
+        return readU1().toByte().toInt()
     }
 
     fun readS2(): Int {

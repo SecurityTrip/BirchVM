@@ -1,132 +1,120 @@
 package ru.securitytrip.vm
 
 import ru.securitytrip.classfile.code.CodeAttribute
+import ru.securitytrip.classfile.constant.ConstantPoolEntry
 import ru.securitytrip.enums.JvmOpcode
+import ru.securitytrip.enums.JvmOpcode.*
 
-class BytecodeInterpreter {
+/** Bounded, iterative Java call stack. The instruction budget covers the whole invocation. */
+class BytecodeInterpreter(private val maxFrames: Int = 128, private val maxSteps: Int = 1_000_000) {
+    init { require(maxFrames > 0 && maxSteps > 0) }
 
-    fun execute(
-        codeAttribute: CodeAttribute,
-        arguments: IntArray = intArrayOf()
-    ): Int? {
+    /** Compatibility entry point for code that needs no constant pool. */
+    fun execute(codeAttribute: CodeAttribute, arguments: IntArray = intArrayOf()): Int? =
+        execute(RuntimeMethod(null, "<code>", null, codeAttribute), arguments)
 
-        val frame = JvmStackFrame(codeAttribute)
-
-        require(arguments.size <= frame.locals.size)
-
-        arguments.copyInto(frame.locals)
-
-        while (frame.pc < codeAttribute.code.size) {
-
-            val opcode = JvmOpcode.fromCode(
-                frame.readU1()
-            )
-
-            when (opcode) {
-
-                JvmOpcode.NOP -> Unit
-
-                JvmOpcode.ICONST_M1 -> frame.push(-1)
-                JvmOpcode.ICONST_0 -> frame.push(0)
-                JvmOpcode.ICONST_1 -> frame.push(1)
-                JvmOpcode.ICONST_2 -> frame.push(2)
-                JvmOpcode.ICONST_3 -> frame.push(3)
-                JvmOpcode.ICONST_4 -> frame.push(4)
-                JvmOpcode.ICONST_5 -> frame.push(5)
-
-                JvmOpcode.BIPUSH -> {
-                    frame.push(frame.readS1())
+    /** Execute a linked static method, returning null for void. */
+    fun execute(method: RuntimeMethod, arguments: IntArray = intArrayOf()): Int? {
+        require(method.signature == null || arguments.size == method.signature.parameterCount)
+        require(arguments.size <= method.code.maxLocals)
+        val frames = ArrayDeque<JvmStackFrame>()
+        frames.addLast(JvmStackFrame(method.code, method))
+        arguments.copyInto(frames.last().locals)
+        var remaining = maxSteps
+        while (true) {
+            val f = frames.last()
+            val current = checkNotNull(f.method)
+            val pc = f.pc
+            try {
+                check(remaining-- > 0) { "Instruction limit exceeded" }
+                val instruction = current.instructions[pc]
+                val op = instruction.opcode
+                val arg = instruction.operand
+                f.pc = current.instructions.next(pc)
+                when (op) {
+                    NOP -> Unit
+                    ICONST_M1, ICONST_0, ICONST_1, ICONST_2, ICONST_3, ICONST_4, ICONST_5 ->
+                        f.push(op.code - ICONST_0.code)
+                    BIPUSH, SIPUSH -> f.push(arg)
+                    LDC, LDC_W -> {
+                        val pool = requireNotNull(current.owner).file.constantPool
+                        f.push(pool.entry<ConstantPoolEntry.Integer>(arg).value)
+                    }
+                    ILOAD -> f.push(f.local(arg))
+                    ILOAD_0, ILOAD_1, ILOAD_2, ILOAD_3 -> f.push(f.local(op.code - ILOAD_0.code))
+                    ISTORE -> f.store(arg, f.pop())
+                    ISTORE_0, ISTORE_1, ISTORE_2, ISTORE_3 -> f.store(op.code - ISTORE_0.code, f.pop())
+                    IINC -> f.store(arg, f.local(arg) + instruction.increment)
+                    POP -> f.pop()
+                    DUP -> f.push(f.peek())
+                    SWAP -> {
+                        val top = f.pop()
+                        val below = f.pop()
+                        f.push(top)
+                        f.push(below)
+                    }
+                    INEG -> f.push(-f.pop())
+                    I2B -> f.push(f.pop().toByte().toInt())
+                    I2C -> f.push(f.pop() and 65535)
+                    I2S -> f.push(f.pop().toShort().toInt())
+                    IADD, ISUB, IMUL, IDIV, IREM, ISHL, ISHR, IUSHR, IAND, IOR, IXOR -> {
+                        val b = f.pop()
+                        f.push(binary(op, f.pop(), b))
+                    }
+                    IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE,
+                    IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE -> {
+                        val b = if (op.code >= IF_ICMPEQ.code) f.pop() else 0
+                        if (compare(op, f.pop(), b)) f.pc = arg
+                    }
+                    GOTO, GOTO_W -> f.pc = arg
+                    TABLESWITCH, LOOKUPSWITCH -> f.pc = instruction.cases[f.pop()] ?: arg
+                    INVOKESTATIC -> {
+                        check(frames.size < maxFrames) { "StackOverflowError: frame limit $maxFrames" }
+                        val target = requireNotNull(current.owner).resolve(arg)
+                        val callee = JvmStackFrame(target.code, target)
+                        for (i in checkNotNull(target.signature).parameterTypes.indices.reversed()) {
+                            callee.store(i, f.pop())
+                        }
+                        frames.addLast(callee)
+                    }
+                    IRETURN, RETURN -> {
+                        val result = if (op == IRETURN) f.pop() else null
+                        current.signature?.let {
+                            check((it.returnType.descriptor == "V") == (result == null)) { "Wrong return opcode" }
+                        }
+                        frames.removeLast()
+                        if (frames.isEmpty()) return result
+                        if (result != null) frames.last().push(result)
+                    }
                 }
-
-                JvmOpcode.SIPUSH -> {
-                    frame.push(frame.readS2())
-                }
-
-                JvmOpcode.ILOAD -> {
-                    val index = frame.readU1()
-                    frame.push(frame.locals[index])
-                }
-
-                JvmOpcode.ILOAD_0 -> frame.push(frame.locals[0])
-                JvmOpcode.ILOAD_1 -> frame.push(frame.locals[1])
-                JvmOpcode.ILOAD_2 -> frame.push(frame.locals[2])
-                JvmOpcode.ILOAD_3 -> frame.push(frame.locals[3])
-
-                JvmOpcode.ISTORE -> {
-                    val index = frame.readU1()
-                    frame.locals[index] = frame.pop()
-                }
-
-                JvmOpcode.ISTORE_0 -> frame.locals[0] = frame.pop()
-                JvmOpcode.ISTORE_1 -> frame.locals[1] = frame.pop()
-                JvmOpcode.ISTORE_2 -> frame.locals[2] = frame.pop()
-                JvmOpcode.ISTORE_3 -> frame.locals[3] = frame.pop()
-
-                JvmOpcode.POP -> {
-                    frame.pop()
-                }
-
-                JvmOpcode.DUP -> {
-                    frame.push(frame.peek())
-                }
-
-                JvmOpcode.SWAP -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(b)
-                    frame.push(a)
-                }
-
-                JvmOpcode.IADD -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(a + b)
-                }
-
-                JvmOpcode.ISUB -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(a - b)
-                }
-
-                JvmOpcode.IMUL -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(a * b)
-                }
-
-                JvmOpcode.IDIV -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(a / b)
-                }
-
-                JvmOpcode.IREM -> {
-                    val b = frame.pop()
-                    val a = frame.pop()
-
-                    frame.push(a % b)
-                }
-
-                JvmOpcode.INEG -> {
-                    frame.push(-frame.pop())
-                }
-
-                JvmOpcode.IRETURN -> {
-                    return frame.pop()
-                }
-
-                JvmOpcode.RETURN -> {
-                    return null
-                }
+            } catch (e: RuntimeException) {
+                throw IllegalStateException("${current.label} pc=$pc: ${e.message}", e)
             }
         }
+    }
 
-        error("Method finished without return instruction")
+    private fun compare(op: JvmOpcode, a: Int, b: Int) = when (op) {
+        IFEQ, IF_ICMPEQ -> a == b
+        IFNE, IF_ICMPNE -> a != b
+        IFLT, IF_ICMPLT -> a < b
+        IFGE, IF_ICMPGE -> a >= b
+        IFGT, IF_ICMPGT -> a > b
+        IFLE, IF_ICMPLE -> a <= b
+        else -> error("Invalid comparison $op")
+    }
+
+    private fun binary(op: JvmOpcode, a: Int, b: Int) = when (op) {
+        IADD -> a + b
+        ISUB -> a - b
+        IMUL -> a * b
+        IDIV -> a / b
+        IREM -> a % b
+        ISHL -> a shl b
+        ISHR -> a shr b
+        IUSHR -> a ushr b
+        IAND -> a and b
+        IOR -> a or b
+        IXOR -> a xor b
+        else -> error("Invalid operation $op")
     }
 }

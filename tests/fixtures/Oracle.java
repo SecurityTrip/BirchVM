@@ -1,0 +1,30 @@
+// Runs only on the host JDK. Each line is a portable expected-result vector.
+public class Oracle {
+    public static void main(String[] args) throws java.io.IOException {
+        try (java.io.PrintStream out = new java.io.PrintStream(args[0], "UTF-8")) {
+            write(out);
+        }
+    }
+
+    private static void write(java.io.PrintStream out) {
+        int[] values = {Integer.MIN_VALUE, -50000, -1, 0, 1, 5, 100000, Integer.MAX_VALUE};
+        for (int a : values) {
+            out.println("Profile dense (I)I " + Profile.dense(a) + " " + a);
+            out.println("Profile sparse (I)I " + Profile.sparse(a) + " " + a);
+            out.println("Profile nested (I)I " + Profile.nested(a) + " " + a);
+            for (int b : values) {
+                String pair = " " + a + " " + b;
+                out.println("Profile compare (II)I " + Profile.compare(a,b) + pair);
+                out.println("Profile bits (II)I " + Profile.bits(a,b) + pair);
+                out.println("Conditions max (II)I " + Conditions.max(a,b) + pair);
+            }
+        }
+        for (int i = 0; i <= 50; i++) {
+            out.println("Factorial calculate (I)I " + Factorial.calculate(i) + " " + i);
+            out.println("RecursiveFactorial calculate (I)I " + RecursiveFactorial.calculate(i) + " " + i);
+            out.println("Fibonacci calculate (I)I " + Fibonacci.calculate(i) + " " + i);
+        }
+        for (int i = 0; i <= 2; i++)
+            out.println("Wide calculate (I)I " + Wide.calculate(i) + " " + i);
+    }
+}
