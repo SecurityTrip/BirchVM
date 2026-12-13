@@ -16,20 +16,113 @@ internal fun Slot.reference() = this as? Slot.Reference ?: error("Expected refer
 // JVM newarray atype codes.
 internal val arrayTypes = mapOf("[Z" to 4, "[C" to 5, "[B" to 8, "[S" to 9, "[I" to 10)
 
-/** Per-invocation arena. Each array has a kind word and a length word. */
-internal class ArrayHeap(capacity: Int, private val loader: RuntimeLoader?) {
+/** Heap sizes are 32-bit words. Reachability is sampled at the last sweep. */
+class HeapStatistics internal constructor(val capacity: Int) {
+    var used = 0
+        internal set
+    val free get() = capacity - used
+    var allocations = 0L
+        internal set
+    var reachable = 0
+        internal set
+    var collected = 0L
+        internal set
+    var cycles = 0L
+        internal set
+    var lastPauseNs = 0L
+        internal set
+    var maxPauseNs = 0L
+        internal set
+}
+
+/** Nonmoving, first-fit heap. Zero at a block boundary denotes one free word. */
+internal class ArrayHeap(
+    capacity: Int,
+    private val loader: RuntimeLoader?,
+    private val stats: HeapStatistics,
+    private val gcEnabled: Boolean
+) {
     private val words = IntArray(capacity)
-    private var next = 0
+    private val marks = ByteArray(capacity)
+    private var cursor = 0
+    lateinit var roots: ((Int) -> Unit) -> Unit
+
+    private fun reserve(count: Int): Int? {
+        var i = cursor
+        while (i <= words.size - count) {
+            val start = i
+            while (i - start < count && words[i] == 0) i++
+            if (i - start == count) {
+                cursor = i
+                stats.used += count
+                stats.allocations++
+                return start
+            }
+            i += words[i + 1] + 2
+        }
+        return null
+    }
+
+    private fun block(tag: Int, length: Int): Slot.Handle {
+        check(length <= words.size - 2) { "OutOfMemoryError: heap" }
+        val count = length + 2
+        val base = reserve(count) ?: run {
+            collect()
+            reserve(count) ?: error("OutOfMemoryError: no contiguous block")
+        }
+        words[base] = tag
+        words[base + 1] = length
+        return Slot.Handle(base)
+    }
+
+    fun collect() {
+        if (!gcEnabled) return
+        val start = System.nanoTime()
+        fun mark(index: Int) { if (marks[index].toInt() == 0) marks[index] = 1 }
+        roots(::mark)
+        var changed: Boolean
+        var live = 0
+        do {
+            changed = false
+            for (i in marks.indices) if (marks[i].toInt() == 1) {
+                marks[i] = 2
+                live++
+                if (words[i] < 0) {
+                    val type = checkNotNull(loader).classes[words[i].inv()]
+                    for (field in type.fields) if (field.type.isReference) {
+                        val handle = words[i + 2 + field.index]
+                        if (handle != 0) mark(handle - 1)
+                    }
+                    changed = true
+                }
+            }
+        } while (changed)
+        var base = 0
+        while (base < words.size) {
+            if (words[base] == 0) {
+                base++
+                continue
+            }
+            val count = words[base + 1] + 2
+            if (marks[base].toInt() == 0) {
+                words.fill(0, base, base + count)
+                stats.used -= count
+                stats.collected++
+            }
+            marks[base] = 0
+            base += count
+        }
+        cursor = 0
+        stats.reachable = live
+        stats.cycles++
+        stats.lastPauseNs = System.nanoTime() - start
+        stats.maxPauseNs = maxOf(stats.lastPauseNs, stats.maxPauseNs)
+    }
 
     fun allocate(kind: Int, length: Int): Slot.Handle {
         require(kind in arrayTypes.values) { "Unsupported array type $kind" }
         require(length >= 0) { "NegativeArraySizeException" }
-        check(length <= words.size - next - 2) { "OutOfMemoryError: array heap" }
-        val offset = next
-        words[offset] = kind
-        words[offset + 1] = length
-        next += length + 2
-        return Slot.Handle(offset)
+        return block(kind, length)
     }
 
     private fun offset(ref: Slot.Reference) = (ref as? Slot.Handle)?.offset ?: error("NullPointerException")
@@ -42,13 +135,7 @@ internal class ArrayHeap(capacity: Int, private val loader: RuntimeLoader?) {
 
     fun instance(type: RuntimeClass): Slot.Handle {
         require(!type.file.isInterface && !type.file.isAbstract)
-        val count = type.fields.size
-        check(count <= words.size - next - 2) { "OutOfMemoryError: object heap" }
-        val base = next
-        words[base] = -1 - type.id
-        words[base + 1] = count
-        next += count + 2
-        return Slot.Handle(base)
+        return block(-1 - type.id, type.fields.size)
     }
 
     fun actual(ref: Slot.Reference): RuntimeClass {

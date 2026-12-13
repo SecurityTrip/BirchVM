@@ -16,6 +16,7 @@ struct Layout {
     types: u32,
     order: [u8; CLASSES],
     field_order: [u8; CLASSES],
+    references: [u32; 8],
     inherited: usize,
     size: usize,
     static_base: usize,
@@ -112,6 +113,9 @@ impl Runtime<'_> {
         }
         Ok(self.layout[id].size)
     }
+    pub fn reference_field(&self, id: usize, index: usize) -> bool {
+        self.layout[id].references[index / 32] & (1 << (index % 32)) != 0
+    }
     pub fn needs_init(&self, id: usize) -> bool {
         self.started & (1 << id) == 0
     }
@@ -198,6 +202,20 @@ impl<'a> Runtime<'a> {
                 fields.inherit_fields(&rt.layout[p]);
             }
             layout.field_order = fields.order;
+            let mut r = classes[i].fields;
+            let mut slot = layout.inherited;
+            if let Some(p) = layout.parent {
+                layout.references = rt.layout[p].references;
+            }
+            for _ in 0..r.short()? {
+                let field = classes[i].field(&mut r)?;
+                if !field.is_static {
+                    if field.kind != Kind::Int {
+                        layout.references[slot / 32] |= 1 << (slot % 32)
+                    }
+                    slot += 1;
+                }
+            }
             layout.append(i);
             rt.layout[i] = layout;
             done |= 1 << i;

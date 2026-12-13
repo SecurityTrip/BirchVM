@@ -17,8 +17,8 @@ full bytecode verification remain outstanding.
 - [x] 0.0.5.7 Inheritance, virtual calls, casts and type tests
 - [x] 0.0.5.8 Interfaces, inherited defaults and interface dispatch
 
-Next is 0.0.6. Measure live memory, trace references from static fields
-and frames, and reclaim unreachable cycles under allocation pressure.
+0.0.6 implements [mark and sweep](GARBAGE_COLLECTOR.md) and heap counters.
+Both interpreters pass the bounded cyclic graph stress test.
 
 ### Milestones
 

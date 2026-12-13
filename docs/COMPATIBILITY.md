@@ -20,7 +20,7 @@ Physical hardware execution not verified.
 Supported arrays are one-dimensional int, byte, boolean, char and short arrays.
 Class instances, int and reference fields, constructors, abstract classes,
 inheritance, virtual calls and interface defaults are supported.
-No reference arrays, Java exception handlers, garbage collection,
+No reference arrays, Java exception handlers,
 JARs, application images, Java library, Kotlin guest runtime or hardware SDK.
 See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.
 

@@ -14,6 +14,11 @@ class JvmStackFrame(
     private val stack = arrayOfNulls<Slot>(codeAttribute.maxStack)
     private var sp = 0
 
+    internal fun visitRoots(mark: (Int) -> Unit) {
+        for (cell in locals) if (cell is Slot.Handle) mark(cell.offset)
+        for (i in 0 until sp) (stack[i] as? Slot.Handle)?.let { mark(it.offset) }
+    }
+
     fun push(value: Int) = pushSlot(Slot.Integer(value))
     fun pop(): Int = popSlot().integer()
     fun peek(): Int = top().integer()

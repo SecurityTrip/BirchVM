@@ -12,6 +12,13 @@ internal class Execution(
     private val started = mutableSetOf<RuntimeClass>()
     private val statics = mutableMapOf<Field, Slot>()
 
+    init {
+        heap.roots = { mark ->
+            frames.forEach { it.visitRoots(mark) }
+            for (value in statics.values) if (value is Slot.Handle) mark(value.offset)
+        }
+    }
+
     private fun enter(method: RuntimeMethod): JvmStackFrame {
         check(frames.size < maxFrames) { "StackOverflowError: frame limit $maxFrames" }
         return JvmStackFrame(method.code, method).also { frames.addLast(it) }
@@ -84,6 +91,10 @@ internal class Execution(
         val iface = op.opcode == INVOKEINTERFACE ||
             ((static || op.opcode == INVOKESPECIAL) && pool[op.operand] is ConstantPoolEntry.InterfaceMethodRef)
         val ref = pool.member(op.operand, if (iface) 11 else 10)
+        if (static && ref.className == "java/lang/System" && ref.name == "gc" && ref.descriptor == "()V") {
+            heap.collect()
+            return
+        }
         if (op.opcode == INVOKESPECIAL && ref.className == OBJECT && ref.name == "<init>" && ref.descriptor == "()V") {
             heap.actual(f.popRef())
             return

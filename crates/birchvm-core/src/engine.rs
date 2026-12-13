@@ -77,6 +77,13 @@ impl<'a> Frame<'a> {
 pub struct Vm<const FRAMES: usize, const SLOTS: usize, const HEAP: usize = 4096> {
     slots: [Slot; SLOTS],
     heap: [i32; HEAP],
+    marks: [u8; HEAP],
+    /// Latest execution statistics, including failed allocations.
+    pub statistics: crate::HeapStatistics,
+    /// Disable for a monotonic heap without collection pauses.
+    pub gc_enabled: bool,
+    /// Optional monotonic nanosecond clock for collection diagnostics.
+    pub clock: Option<fn() -> u64>,
 }
 
 impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Default
@@ -86,6 +93,13 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Default
         Self {
             slots: [Slot::Empty; SLOTS],
             heap: [0; HEAP],
+            marks: [0; HEAP],
+            statistics: crate::HeapStatistics {
+                capacity: HEAP,
+                ..Default::default()
+            },
+            gc_enabled: true,
+            clock: None,
         }
     }
 }
@@ -113,6 +127,11 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         args: &[i32],
         steps: usize,
     ) -> Result<Option<i32>> {
+        self.statistics = crate::HeapStatistics {
+            capacity: HEAP,
+            ..Default::default()
+        };
+        self.heap.fill(0);
         let mut rt = Runtime::link(classes)?;
         let method = rt.lookup(0, name.as_bytes(), descriptor.as_bytes())?;
         if method.flags & 8 == 0 || name.starts_with('<') {
@@ -135,7 +154,11 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         }
         let mut heap = Heap {
             words: &mut self.heap,
-            used: 0,
+            cursor: 0,
+            marks: &mut self.marks,
+            stats: &mut self.statistics,
+            enabled: self.gc_enabled,
+            clock: self.clock,
         };
         let mut callers = [f; FRAMES];
         let mut depth = 0;
@@ -209,7 +232,8 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                 }
                 0xbc => {
                     let n = f.pop(s)?;
-                    f.push_slot(s, heap.allocate(a, n)?)?;
+                    let handle = heap.allocate(a, n, &rt, &s[..f.sp])?;
+                    f.push_slot(s, handle)?;
                 }
                 0xbe => {
                     let reference = f.pop_slot(s)?;
@@ -315,7 +339,8 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                         f.pending = rt.plan(id);
                         continue;
                     }
-                    f.push_slot(s, heap.instance(id, size)?)?;
+                    let handle = heap.instance(id, size, &rt, &s[..f.sp])?;
+                    f.push_slot(s, handle)?;
                 }
                 0xc0 | 0xc1 => {
                     let value = f.pop_slot(s)?;
@@ -378,6 +403,14 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                 }
                 0xb6..=0xb9 => {
                     let member = class.member(a, op.byte)?;
+                    if op.byte == 0xb8
+                        && member.owner == b"java/lang/System"
+                        && member.name == b"gc"
+                        && member.desc == b"()V"
+                    {
+                        heap.collect(&rt, &s[..f.sp]);
+                        continue;
+                    }
                     if op.byte == 0xb7
                         && member.owner == OBJECT
                         && member.name == b"<init>"

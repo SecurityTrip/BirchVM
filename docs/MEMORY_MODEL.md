@@ -39,8 +39,8 @@ firmware stack size.
 
 Each entry invocation starts with an empty arena. Callees share the arena,
 so a returned array remains live. Entries are zeroed before use, including
-on VM reuse after failure. The bump allocator never frees individual arrays.
-Unreachable arrays count against the budget until the entry invocation ends.
+on VM reuse after failure. [Mark and sweep](GARBAGE_COLLECTOR.md) frees
+unreachable blocks on allocation pressure. Budget one mark byte per heap word.
 Negative lengths, exhausted storage, null dereferences, type mismatches and
 invalid indices terminate execution with a VM error. Java catch is unsupported.
 See [ADR 2](adr/0002-array-arena.md).

@@ -9,6 +9,7 @@ mod heap;
 mod runtime;
 pub use class::Class;
 pub use engine::Vm;
+pub use heap::HeapStatistics;
 
 /// Controlled class loading and execution failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

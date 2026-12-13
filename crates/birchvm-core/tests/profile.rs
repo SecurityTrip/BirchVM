@@ -127,7 +127,7 @@ fn bounded_array_heap_and_reuse() {
     }
     assert_eq!(run("calculate", -1), Err(Error::NegativeArraySize));
     assert_eq!(run("empty", 51), Ok(Some(0)));
-    assert_eq!(run("empty", 52), Err(Error::HeapLimit));
+    assert_eq!(run("empty", 52), Ok(Some(0)));
     for method in ["read", "write"] {
         for i in [-1, 1, i32::MAX] {
             assert_eq!(run(method, i), Err(Error::ArrayBounds));
@@ -266,5 +266,30 @@ fn linkage_errors() {
     assert_eq!(
         Vm::<1, 64>::default().run_classes(&set, "once", "()I", &[], 100),
         Err(Error::FrameLimit)
+    );
+}
+
+#[test]
+fn gc_roots_and_cycles() {
+    let bytes = fixture("Memory");
+    let class = Class::parse(&bytes).unwrap();
+    let mut vm = Vm::<16, 128, 48>::default();
+    assert_eq!(
+        vm.run(&class, "stress", "(I)I", &[10000], 1_000_000),
+        Ok(Some(38))
+    );
+    assert_eq!(vm.statistics.collected, 20001);
+    assert_eq!(vm.statistics.reachable, 4);
+    assert_eq!(vm.statistics.used, 15);
+    assert!(vm.statistics.cycles > 100);
+    assert_eq!(
+        vm.run(&class, "live", "(I)I", &[13], 10000),
+        Err(Error::HeapLimit)
+    );
+    assert_eq!(vm.run(&class, "live", "(I)I", &[12], 10000), Ok(Some(66)));
+    vm.gc_enabled = false;
+    assert_eq!(
+        vm.run(&class, "stress", "(I)I", &[10], 10000),
+        Err(Error::HeapLimit)
     );
 }

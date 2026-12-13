@@ -16,7 +16,11 @@ class ArrayTest {
             assertContains(assertFails { run("calculate", n) }.message!!, "OutOfMemoryError")
         }
         assertEquals(0, run("empty", 51))
-        assertContains(assertFails { run("empty", 52) }.message!!, "OutOfMemoryError")
+        assertEquals(0, run("empty", 52))
+        assertEquals(51L, vm.statistics.collected)
+        assertContains(assertFails {
+            BytecodeInterpreter(heapWords = 102, gcEnabled = false).execute(owner.method("empty", "(I)I"), intArrayOf(52))
+        }.message!!, "OutOfMemoryError")
         assertContains(assertFails { run("calculate", -1) }.message!!, "NegativeArraySizeException")
         assertEquals(0, run("read", 0))
         assertEquals(9, run("write", 0))

@@ -6,6 +6,7 @@ pub fn prepare() {
     static READY: Once = Once::new();
     READY.call_once(|| {
         if Path::new("../../build/oracle.txt").is_file()
+            && Path::new("../../build/fixtures/Memory.class").is_file()
             && Path::new("../../build/fixtures/ObjectDemo.class").is_file()
             && Path::new("../../build/fixtures/ArraySum.class").is_file()
             && Path::new("../../build/fixtures/Arithmetic.class").is_file()

@@ -9,8 +9,13 @@ import ru.securitytrip.enums.JvmOpcode.*
 class BytecodeInterpreter(
     private val maxFrames: Int = 128,
     private val maxSteps: Int = 1_000_000,
-    private val heapWords: Int = 4096
+    private val heapWords: Int = 4096,
+    private val gcEnabled: Boolean = true
 ) {
+    /** Counters for the last invocation, including failed allocations. */
+    var statistics = HeapStatistics(heapWords)
+        private set
+
     init { require(maxFrames > 0 && maxSteps > 0 && heapWords >= 0) }
 
     /** Compatibility entry point for code that needs no constant pool. */
@@ -26,7 +31,8 @@ class BytecodeInterpreter(
         require(method.signature?.parameterTypes?.all { it.descriptor == "I" } != false &&
             method.signature?.returnType?.isReference != true) { "Integer entry points only" }
         arguments.forEachIndexed { index, value -> frames.last().store(index, value) }
-        val heap = ArrayHeap(heapWords, method.owner?.loader)
+        statistics = HeapStatistics(heapWords)
+        val heap = ArrayHeap(heapWords, method.owner?.loader, statistics, gcEnabled)
         val execution = Execution(frames, heap, maxFrames)
         method.owner?.let { execution.initialize(it) }
         var remaining = maxSteps
