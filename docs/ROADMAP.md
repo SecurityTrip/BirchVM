@@ -2,18 +2,23 @@
 
 These are development milestones, not published releases.
 
-The desktop subset through 0.0.4 and the first three parts of 0.0.5
-pass local checks. See [compatibility](COMPATIBILITY.md) for precise limits.
-Remote CI and a complete class verifier remain outstanding.
+The desktop subset through 0.0.5.8 passes local checks on both engines.
+See [compatibility](COMPATIBILITY.md) for precise limits. Remote CI and
+full bytecode verification remain outstanding.
 
 ### 0.0.5 progress
 
-- [x] Typed integer, reference, null and uninitialized slots
-- [x] Bounded per-invocation heap
-- [x] One-dimensional arrays of int, boolean, byte, char and short
-- [ ] Next: load a second class and resolve a static helper across classes
-- [ ] Static fields and class initialization
-- [ ] Instances, constructors, inheritance and interface calls
+- [x] 0.0.5.1 Typed integer, reference, null and uninitialized slots
+- [x] 0.0.5.2 Bounded per-invocation heap
+- [x] 0.0.5.3 One-dimensional arrays of int, boolean, byte, char and short
+- [x] 0.0.5.4 Linked class sets and cross-class static calls
+- [x] 0.0.5.5 Static fields, initialization order and cycles
+- [x] 0.0.5.6 Instances, fields and constructors
+- [x] 0.0.5.7 Inheritance, virtual calls, casts and type tests
+- [x] 0.0.5.8 Interfaces, inherited defaults and interface dispatch
+
+Next is 0.0.6. Measure live memory, trace references from static fields
+and frames, and reclaim unreachable cycles under allocation pressure.
 
 ### Milestones
 

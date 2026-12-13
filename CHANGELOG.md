@@ -1,5 +1,14 @@
 # Unreleased
 
+## 0.0.5-dev.8
+
+* Added closed class sets, field resolution, class initialization and per-run statics.
+* Added instances, constructors, inheritance, checked casts, virtual calls and Java 8 interface defaults.
+* Both desktop commands accept --class FILE and --classpath DIR. Single-class APIs remain available.
+* Added differential object tests and failure cases. See docs/CLASS_LOADING.md for profile limits.
+
+## Earlier development
+
 * Added tagged slots, bounded heaps and one-dimensional int, boolean, byte,
   short and char arrays in both interpreters. Same-class helpers can pass
   and return array references. Host entry signatures remain integer-only.

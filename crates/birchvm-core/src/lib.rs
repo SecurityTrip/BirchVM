@@ -1,6 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Allocation-free interpreter for the BirchVM Java 8 integer profile.
+//! Allocation-free interpreter for the BirchVM Java 8 object profile.
 
 mod class;
 mod decode;

@@ -1,7 +1,7 @@
 # BirchVM
 
 BirchVM runs a small Java 8 bytecode profile in a Kotlin reference interpreter
-and an allocation-free Rust core. The first target is a predictable integer
+and an allocation-free Rust core. The first target is a predictable
 runtime for embedded applications. The desktop CLI runs compiled methods
 without a JDK. Hardware APIs, firmware and a Kotlin guest runtime are future work.
 
@@ -46,7 +46,27 @@ cargo run --release -- run build/fixtures/ArraySum.class --method calculate --de
 Both return **5050**. The [example](tests/fixtures/ArraySum.java) fills an
 int array, then sums it with a Java enhanced for loop. One-dimensional
 boolean, byte, char and short arrays are supported too. Arrays can cross
-same-class method calls. The default array heap is 16 KiB per invocation.
+method and class boundaries. Arrays and instances share a 16 KiB heap by default.
+
+## Run a multi-class application
+
+Milestone 0.0.5.8 uses the development version `0.0.5-dev.8`.
+The [object example](tests/fixtures/ObjectDemo.java) compiles into multiple
+class files. From the repository root, run these after the Gradle build.
+
+```sh
+bash gradlew run --args="build/fixtures/ObjectDemo.class evaluate (I)I 3 --classpath build/fixtures"
+cargo run --release -- run build/fixtures/ObjectDemo.class --classpath build/fixtures --method evaluate --descriptor "(I)I" --arg 3
+```
+
+Both return **32**. Change 3 to -3 for **-18**. The sign selects one of two
+implementations of Operation. The example exercises superclass construction,
+field hiding, virtual dispatch, a cast and an interface call. Method
+`defaults(I)I` returns **144** for 3 and tests interface initialization.
+
+Use repeated `--class FILE` arguments for explicit dependencies. The optional
+`--classpath DIR` loads all class files under a directory. Keep that directory
+dedicated to the application. See [class loading](docs/CLASS_LOADING.md).
 
 ## Scope
 

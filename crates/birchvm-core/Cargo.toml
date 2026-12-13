@@ -1,5 +1,5 @@
 [package]
 name = "birchvm-core"
-version = "0.0.4-dev"
+version = "0.0.5-dev.8"
 edition = "2024"
 publish = false

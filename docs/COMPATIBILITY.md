@@ -2,9 +2,9 @@
 
 ## Current development build
 
-The Kotlin reference and Rust core implement the [integer and array profile](BYTECODE.md)
-for 52.0 classes and [same-class static calls](CLASS_LOADING.md). Both match
-OpenJDK on the 395 vectors in [the test suite](TESTING.md). The Arithmetic
+The Kotlin reference and Rust core implement the [Java 8 object profile](BYTECODE.md)
+for 52.0 classes and [multi-class execution](CLASS_LOADING.md). Both match
+OpenJDK on the 423 vectors in [the test suite](TESTING.md). The Arithmetic
 fixture exercises the original calculation. No JDK is used by the native CLI.
 
 | Target | Local evidence |
@@ -18,7 +18,9 @@ Cross-compilation verified.
 Physical hardware execution not verified.
 
 Supported arrays are one-dimensional int, byte, boolean, char and short arrays.
-No class instances, reference arrays, class initialization, cross-class calls, exceptions, GC,
+Class instances, int and reference fields, constructors, abstract classes,
+inheritance, virtual calls and interface defaults are supported.
+No reference arrays, Java exception handlers, garbage collection,
 JARs, application images, Java library, Kotlin guest runtime or hardware SDK.
 See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.
 

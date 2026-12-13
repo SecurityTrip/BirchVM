@@ -17,13 +17,25 @@ Rust validation uses two temporary 8192-byte bitmaps, plus frame storage
 and compiler-dependent stack overhead. Budget for these before any device
 port. Both engines default in the examples to one million instructions per
 entry call. A switch may scan many entries, so this is not a time bound.
-## Array arena
+## Shared object and array arena
 
 Both engines default to 4096 words (16 KiB of array storage). Set
 `BytecodeInterpreter(heapWords = 102)` or `Vm::<4, 64, 102>::default()`
-to fit one int[100] exactly. Each allocation uses two words for type and
+to fit one int[100] exactly. Each array uses two words for type and
 length, plus one per element, even for boolean and byte. Handles are offsets
 into the arena. Zero is a valid offset and has a distinct tag from null.
+
+An object header stores the bitwise complement of the class ID and the
+instance field count. Array tags are positive. Fields start with all
+superclass slots followed by declared instance slots. A hidden field gets
+its own word. A reference word holds zero for null or handle plus one for
+an arena offset. Static fields live outside the heap and are scoped to a run.
+
+The Rust runtime reserves space for 32 layouts, 256 static cells and a
+32 by 128 method validation table. Each borrowed class has its own pool
+and method indices. Include this metadata and the guest frame stack when
+sizing a device port. Compiling the library does not establish a safe
+firmware stack size.
 
 Each entry invocation starts with an empty arena. Callees share the arena,
 so a returned array remains live. Entries are zeroed before use, including
