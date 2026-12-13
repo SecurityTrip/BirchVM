@@ -483,7 +483,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
     }
 }
 
-fn binary(byte: u8, x: i32, y: i32) -> Result<i32> {
+pub(crate) fn binary(byte: u8, x: i32, y: i32) -> Result<i32> {
     Ok(match byte {
         0x60 => x.wrapping_add(y),
         0x64 => x.wrapping_sub(y),

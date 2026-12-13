@@ -1,0 +1,258 @@
+//! BVM1 single-method image for constrained targets.
+//! Linking replaces only the two-byte operands of supported static imports.
+use crate::{Class, Error::*, Result, class::Reader, decode, heap::Kind};
+
+/// Includes the 12-byte header and CRC trailer.
+pub const MAX_IMAGE: usize = 1040;
+const HEADER: usize = 12;
+const GPIO: usize = 1;
+const SLEEP: usize = 2;
+const UART: usize = 3;
+
+/// Native calls available to the bounded integer profile.
+pub trait Platform {
+    fn write(&mut self, pin: i32, level: i32) -> Result<()>;
+    fn sleep(&mut self, ms: i32) -> Result<()>;
+    fn uart(&mut self, value: i32) -> Result<()>;
+}
+
+fn crc(data: &[u8]) -> u32 {
+    let mut value = !0u32;
+    for &byte in data {
+        value ^= u32::from(byte);
+        for _ in 0..8 {
+            value = (value >> 1) ^ if value & 1 != 0 { 0xedb88320 } else { 0 };
+        }
+    }
+    !value
+}
+
+/// Link an argument-free static void method into a caller-owned buffer.
+pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a [u8]> {
+    if class.parent != b"java/lang/Object"
+        || name.starts_with('<')
+        || !matches!(class.method(0, b"<clinit>", b"()V"), Err(MissingMethod))
+    {
+        return Err(UnsupportedClass);
+    }
+    let m = class.method(0, name.as_bytes(), b"()V")?;
+    if m.flags & 8 == 0
+        || m.returns != Kind::Void
+        || m.code.len() > 1024
+        || m.stack > 16
+        || m.locals > 16
+    {
+        return Err(Signature);
+    }
+    let n = HEADER + m.code.len();
+    let buf = out.get_mut(..n + 4).ok_or(ImageFormat)?;
+    buf[..HEADER].copy_from_slice(b"BVM1\x01\x01\0\0\0\0\0\0");
+    buf[6] = m.locals as u8;
+    buf[7] = m.stack as u8;
+    buf[8..10].copy_from_slice(&(m.code.len() as u16).to_be_bytes());
+    buf[HEADER..n].copy_from_slice(m.code);
+    let mut r = Reader::new(m.code);
+    while r.pos < m.code.len() {
+        let op = decode::decode(&mut r, 0, |_| {})?;
+        if op.byte == 0xb8 {
+            let member = class.member(op.arg, op.byte)?;
+            let id = match (member.owner, member.name, member.desc) {
+                (b"dev/birchvm/hardware/Gpio", b"write", b"(II)V") => GPIO,
+                (b"dev/birchvm/hardware/Time", b"sleep", b"(I)V") => SLEEP,
+                (b"dev/birchvm/hardware/Uart", b"write", b"(I)V") => UART,
+                _ => return Err(ExternalCall),
+            };
+            buf[HEADER + r.pos - 2..HEADER + r.pos].copy_from_slice(&(id as u16).to_be_bytes());
+            buf[10] |= 1 << (id - 1);
+        }
+    }
+    let sum = crc(&buf[..n]);
+    buf[n..].copy_from_slice(&sum.to_be_bytes());
+    Image::parse(buf)?;
+    Ok(buf)
+}
+
+/// A validated, borrowed image. No runtime class path is needed.
+pub struct Image<'a> {
+    code: &'a [u8],
+    locals: usize,
+    stack: usize,
+    imports: u8,
+}
+
+impl<'a> Image<'a> {
+    /// Validate layout, version, checksum, import mask and integer control flow.
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        if !(17..=MAX_IMAGE).contains(&bytes.len())
+            || &bytes[..6] != b"BVM1\x01\x01"
+            || bytes[11] != 0
+            || bytes[6] > 16
+            || bytes[7] > 16
+        {
+            return Err(ImageFormat);
+        }
+        let end = bytes.len() - 4;
+        if u16::from_be_bytes([bytes[8], bytes[9]]) as usize != end - HEADER
+            || crc(&bytes[..end]).to_be_bytes() != bytes[end..]
+        {
+            return Err(ImageFormat);
+        }
+        let image = Self {
+            code: &bytes[HEADER..end],
+            locals: bytes[6] as usize,
+            stack: bytes[7] as usize,
+            imports: bytes[10],
+        };
+        image.verify()?;
+        Ok(image)
+    }
+
+    fn verify(&self) -> Result<()> {
+        decode::validate(self.code)?;
+        let mut depth = [u8::MAX; 1024];
+        let mut assigned = [0u16; 1024];
+        depth[0] = 0;
+        let mut mask = 0;
+        loop {
+            let mut r = Reader::new(self.code);
+            let mut changed = false;
+            while r.pos < self.code.len() {
+                let pc = r.pos;
+                let op = decode::decode(&mut r, 0, |_| {})?;
+                let (pops, pushes) = match op.byte {
+                    0 | 0x84 | 0xa7 | 0xb1 => (0, 0),
+                    2..=8 | 0x10 | 0x11 | 0x1a..=0x1d => (0, 1),
+                    0x3b..=0x3e | 0x99..=0x9e => (1, 0),
+                    0x9f..=0xa4 => (2, 0),
+                    0x60 | 0x64 | 0x68 => (2, 1),
+                    0xb8 if (1..=3).contains(&op.arg) => {
+                        mask |= 1 << (op.arg - 1);
+                        (if op.arg == GPIO { 2 } else { 1 }, 0)
+                    }
+                    byte => return Err(UnsupportedOpcode { pc, byte }),
+                };
+                if depth[pc] == u8::MAX {
+                    continue;
+                }
+                let mut init = assigned[pc];
+                let index = match op.byte {
+                    0x1a..=0x1d => Some(usize::from(op.byte - 0x1a)),
+                    0x3b..=0x3e => Some(usize::from(op.byte - 0x3b)),
+                    0x84 => Some(op.arg),
+                    _ => None,
+                };
+                if let Some(i) = index {
+                    if i >= self.locals {
+                        return Err(Local);
+                    }
+                    if (0x3b..=0x3e).contains(&op.byte) {
+                        init |= 1 << i
+                    } else if init & (1 << i) == 0 {
+                        return Err(Local);
+                    }
+                }
+                let next = depth[pc].checked_sub(pops).ok_or(OperandStack)? + pushes;
+                if next as usize > self.stack {
+                    return Err(OperandStack);
+                }
+                let mut propagate = |to: usize| -> Result<()> {
+                    if to >= self.code.len() {
+                        return Err(Branch);
+                    }
+                    if depth[to] == u8::MAX {
+                        depth[to] = next;
+                        assigned[to] = init;
+                        changed = true;
+                    } else if depth[to] != next {
+                        return Err(OperandStack);
+                    } else if assigned[to] & init != assigned[to] {
+                        assigned[to] &= init;
+                        changed = true;
+                    }
+                    Ok(())
+                };
+                if (0x99..=0xa7).contains(&op.byte) {
+                    propagate(op.arg)?
+                }
+                if !matches!(op.byte, 0xa7 | 0xb1) {
+                    propagate(r.pos)?
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        if mask != self.imports {
+            return Err(ImageFormat);
+        }
+        Ok(())
+    }
+
+    /// Run with integer slots, an explicit HAL and a finite instruction budget.
+    pub fn execute(&self, platform: &mut impl Platform, steps: usize) -> Result<()> {
+        let mut locals = [0i32; 16];
+        let mut s = [0i32; 16];
+        let mut sp = 0;
+        let mut r = Reader::new(self.code);
+        for _ in 0..steps {
+            let op = decode::decode(&mut r, 0, |_| {})?;
+            let a = op.arg;
+            match op.byte {
+                0 => (),
+                2..=8 | 0x10 | 0x11 | 0x1a..=0x1d => {
+                    s[sp] = match op.byte {
+                        2..=8 => i32::from(op.byte) - 3,
+                        0x1a..=0x1d => locals[(op.byte - 0x1a) as usize],
+                        _ => a as i32,
+                    };
+                    sp += 1;
+                }
+                0x3b..=0x3e => {
+                    sp -= 1;
+                    locals[(op.byte - 0x3b) as usize] = s[sp];
+                }
+                0x60 | 0x64 | 0x68 => {
+                    sp -= 1;
+                    s[sp - 1] = crate::engine::binary(op.byte, s[sp - 1], s[sp])?;
+                }
+                0x84 => locals[a] = locals[a].wrapping_add(op.delta),
+                0x99..=0xa4 => {
+                    let rhs = if op.byte >= 0x9f {
+                        sp -= 1;
+                        s[sp]
+                    } else {
+                        0
+                    };
+                    sp -= 1;
+                    let lhs = s[sp];
+                    if match (op.byte - 0x99) % 6 {
+                        0 => lhs == rhs,
+                        1 => lhs != rhs,
+                        2 => lhs < rhs,
+                        3 => lhs >= rhs,
+                        4 => lhs > rhs,
+                        _ => lhs <= rhs,
+                    } {
+                        r.pos = a
+                    }
+                }
+                0xa7 => r.pos = a,
+                0xb8 => {
+                    sp -= 1;
+                    match a {
+                        GPIO => {
+                            sp -= 1;
+                            platform.write(s[sp], s[sp + 1])?
+                        }
+                        SLEEP => platform.sleep(s[sp])?,
+                        UART => platform.uart(s[sp])?,
+                        _ => return Err(ExternalCall),
+                    }
+                }
+                0xb1 => return Ok(()),
+                _ => return Err(ImageFormat),
+            }
+        }
+        Err(StepLimit)
+    }
+}

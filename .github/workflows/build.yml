@@ -15,7 +15,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - run: bash gradlew build
+      - run: bash gradlew build :examples:blink:simulate
         shell: bash
       - run: cargo build --workspace --locked --release
       - run: cargo doc --workspace --locked --no-deps

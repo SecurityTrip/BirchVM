@@ -6,6 +6,7 @@ mod class;
 mod decode;
 mod engine;
 mod heap;
+pub mod image;
 mod runtime;
 pub use class::Class;
 pub use engine::Vm;
@@ -15,6 +16,8 @@ pub use heap::HeapStatistics;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Format,
+    ImageFormat,
+    Platform,
     Truncated(usize),
     PoolLimit,
     MethodLimit,

@@ -1,7 +1,33 @@
-# Application image status
+# BVM1 embedded integer profile
 
-The desktop command consumes a set of class files. There is no .bvm format
-or image loader yet. The future linker needs to resolve dependencies and
-record profile requirements, entry method and memory budgets. A loader must
-validate version, section ranges and references before execution. No byte
-layout is reserved by this document.
+`birchvm build FILE.class --method main --output Blink.bvm` extracts one static
+Java 8 method with descriptor ()V. The linker resolves imports by exact owner,
+method name and descriptor. It replaces invokestatic pool indices with import
+IDs and preserves code offsets. There is no runtime class loading in this
+profile. The richer object interpreter still takes class files.
+
+All multibyte values use big-endian byte order.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0..3 | ASCII BVM1 |
+| 4, 5 | format version 1, runtime profile 1 |
+| 6, 7 | local count, stack capacity (each at most 16) |
+| 8..9 | code length N, 1 through 1024 |
+| 10 | OR of 1 shifted left by each import ID minus one |
+| 11 | reserved, zero |
+| 12..11+N | linked Java bytecode |
+| 12+N..15+N | CRC-32/ISO-HDLC over header and code |
+
+Supported instructions are nop, iconst_m1 through iconst_5, bipush, sipush,
+iload_0..3, istore_0..3, iinc, iadd, isub, imul, integer comparisons, goto,
+invokestatic for the three [platform calls](NATIVE_INTERFACE.md) and return.
+The verifier checks branch boundaries, stack depth at control-flow merges,
+definite assignment, import masks, sizes and checksum. CRC detects corruption
+and provides no authenticity. Only run trusted programs.
+
+Run `birchvm simulate Blink.bvm` or `birchvm run Blink.bvm`. The desktop host
+allows GPIO2 only, 0 to 1000 ms per delay, 10 seconds total virtual sleep,
+byte UART output and 100000 instructions. Host policies can be stricter than
+the image's import requests. There is no JAR linker, general class container
+or persistent application updater yet.

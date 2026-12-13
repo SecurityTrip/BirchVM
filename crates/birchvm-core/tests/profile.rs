@@ -293,3 +293,48 @@ fn gc_roots_and_cycles() {
         Err(Error::HeapLimit)
     );
 }
+
+#[test]
+fn linked_blink() {
+    use birchvm_core::{
+        Result,
+        image::{Image, MAX_IMAGE, Platform, link},
+    };
+    #[derive(Default)]
+    struct Capture {
+        events: Vec<(i32, i32, i32)>,
+        ms: i32,
+    }
+    impl Platform for Capture {
+        fn write(&mut self, pin: i32, level: i32) -> Result<()> {
+            self.events.push((self.ms, pin, level));
+            Ok(())
+        }
+        fn sleep(&mut self, n: i32) -> Result<()> {
+            self.ms += n;
+            Ok(())
+        }
+        fn uart(&mut self, _: i32) -> Result<()> {
+            Err(Error::Platform)
+        }
+    }
+    let bytes = fixture("JavaBlink");
+    let class = Class::parse(&bytes).unwrap();
+    let mut buffer = [0; MAX_IMAGE];
+    let linked = link(&class, "main", &mut buffer).unwrap();
+    let mut host = Capture::default();
+    let image = Image::parse(linked).unwrap();
+    assert_eq!(image.execute(&mut host, 2), Err(Error::StepLimit));
+    image.execute(&mut host, 1000).unwrap();
+    assert_eq!(host.ms, 2000);
+    assert_eq!(
+        host.events,
+        (0..8).map(|i| (250 * i, 2, i % 2)).collect::<Vec<_>>()
+    );
+    for i in 0..linked.len() {
+        assert!(Image::parse(&linked[..i]).is_err());
+        let mut bad = linked.to_vec();
+        bad[i] ^= 1;
+        assert!(Image::parse(&bad).is_err());
+    }
+}

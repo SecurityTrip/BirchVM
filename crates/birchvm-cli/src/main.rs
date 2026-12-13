@@ -1,4 +1,5 @@
-use birchvm_core::{Class, Vm};
+mod simulator;
+use birchvm_core::{Class, Vm, image};
 use std::{
     env,
     fs::File,
@@ -7,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "birchvm run FILE.class --method NAME --descriptor DESC [--arg INT ...] [--class FILE | --classpath DIR] ...";
+const USAGE: &str = "birchvm run FILE.class --method NAME --descriptor DESC [--arg INT ...] [--class FILE | --classpath DIR] ... [--stats] | birchvm build FILE.class --method NAME --output FILE.bvm | birchvm simulate FILE.bvm";
 
 fn directory(dir: &Path, paths: &mut Vec<PathBuf>, depth: usize) -> Result<(), String> {
     if depth > 32 {
@@ -34,10 +35,29 @@ fn directory(dir: &Path, paths: &mut Vec<PathBuf>, depth: usize) -> Result<(), S
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    if args.next().as_deref() != Some("run") {
+    let command = args.next().ok_or(USAGE)?;
+    let path = args.next().ok_or(USAGE)?;
+    if command == "simulate" || (command == "run" && path.ends_with(".bvm")) {
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let mut bytes = Vec::new();
+        File::open(&path)
+            .and_then(|f| f.take(image::MAX_IMAGE as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|e| e.to_string())?;
+        let image = image::Image::parse(&bytes).map_err(|e| format!("{path}: {e:?}"))?;
+        let mut board = simulator::Desktop::default();
+        image
+            .execute(&mut board, 100000)
+            .map_err(|e| format!("Simulation: {e:?}"))?;
+        println!("Completed at {} ms", board.elapsed_ms);
+        return Ok(());
+    }
+    if command != "run" && command != "build" {
         return Err(USAGE.into());
     }
-    let path = args.next().ok_or(USAGE)?;
+    let mut output = None;
+    let mut stats = false;
     let mut paths = vec![
         Path::new(&path)
             .canonicalize()
@@ -46,8 +66,13 @@ fn run() -> Result<(), String> {
     let (mut name, mut desc) = (None, None);
     let mut values = Vec::new();
     while let Some(flag) = args.next() {
+        if flag == "--stats" {
+            stats = true;
+            continue;
+        }
         let value = args.next().ok_or(USAGE)?;
         match flag.as_str() {
+            "--output" if command == "build" && output.is_none() => output = Some(value),
             "--class" if paths.len() < 32 => paths.push(value.into()),
             "--classpath" => directory(Path::new(&value), &mut paths, 0)?,
             "--method" if name.is_none() => name = Some(value),
@@ -58,7 +83,7 @@ fn run() -> Result<(), String> {
             _ => return Err(USAGE.into()),
         }
     }
-    let (name, desc) = (name.ok_or(USAGE)?, desc.ok_or(USAGE)?);
+    let name = name.ok_or(USAGE)?;
     let mut files = Vec::new();
     let mut remaining = 16 * 1024 * 1024;
     for file in &paths {
@@ -77,10 +102,37 @@ fn run() -> Result<(), String> {
         .zip(&paths)
         .map(|(bytes, file)| Class::parse(bytes).map_err(|e| format!("{}: {e:?}", file.display())))
         .collect::<Result<Vec<_>, _>>()?;
-    if let Some(v) = Vm::<128, 8192>::default()
+    if command == "build" {
+        if paths.len() != 1 || !values.is_empty() || desc.as_deref().is_some_and(|s| s != "()V") {
+            return Err(USAGE.into());
+        }
+        let target = output.ok_or(USAGE)?;
+        if !target.ends_with(".bvm") {
+            return Err("Expected .bvm output".into());
+        }
+        let mut buf = [0; image::MAX_IMAGE];
+        let linked =
+            image::link(&classes[0], &name, &mut buf).map_err(|e| format!("Link: {e:?}"))?;
+        std::fs::write(&target, linked).map_err(|e| e.to_string())?;
+        println!("{target} ({} bytes)", linked.len());
+        return Ok(());
+    }
+    let desc = desc.ok_or(USAGE)?;
+    let mut vm = Vm::<128, 8192>::default();
+    vm.clock = Some(|| {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_nanos() as u64
+    });
+    let result = vm
         .run_classes(&classes, &name, &desc, &values, 1_000_000)
-        .map_err(|e| format!("{path} {name}{desc}: {e:?}"))?
-    {
+        .map_err(|e| format!("{path} {name}{desc}: {e:?}"));
+    if stats {
+        eprintln!("{:?} free={}", vm.statistics, vm.statistics.free())
+    }
+    if let Some(v) = result? {
         println!("{v}")
     }
     Ok(())
