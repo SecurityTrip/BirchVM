@@ -1,9 +1,10 @@
 # Garbage collection status
 
-Integer execution creates no guest heap objects. Frame return reclaims
-operand and local slots. Kotlin host allocations are managed by the host JVM.
+Frame return releases slots. Arrays survive until the outermost invocation
+ends, including arrays that become unreachable earlier. No collector runs.
+See the [arena limits](MEMORY_MODEL.md) when allocating inside loops.
 
-Before mark-and-sweep can be tested, the object milestone must distinguish
-references from integers in live slots. Initial tests should cover a live
-reference across a nested call, unreachable cycles and allocation failure
-with all objects reachable. No collection algorithm runs today.
+A future collector can identify roots through tagged live locals and
+operands. Before enabling collection, test a live reference across a nested
+call, unreachable cycles once object fields exist, and allocation failure
+with all objects reachable. Host Kotlin storage uses the host JVM collector.

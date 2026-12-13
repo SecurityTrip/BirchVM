@@ -8,7 +8,10 @@ methods and Code with exception handlers are excluded.
 
 Kotlin uses DataInputStream.readUTF for modified UTF-8. Its descriptor parser
 handles fields, arrays, references, all primitives and void results, including
-the two-slot rule. Execution accepts only I parameters and I or V results.
+the two-slot rule. Host entry points accept I parameters and I or V results.
+Same-class helpers also accept and return [I, [Z, [B, [C and [S.
+Array arguments and return values retain identity. Null is valid for each
+reference parameter. No handles cross the host boundary.
 Rust compares raw modified UTF-8 bytes against the integer profile and skips
 unneeded pool payloads. Use ASCII identifiers for portable CLI calls.
 

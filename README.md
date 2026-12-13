@@ -34,6 +34,20 @@ On Windows use `./gradlew.bat` instead of `bash gradlew`. The Gradle run task
 defaults to the same factorial example. The tests compile fresh Java 8 classes
 and use OpenJDK only to generate independent expected values.
 
+## Try arrays
+
+After the Gradle build, run the same method in both engines.
+
+```sh
+bash gradlew run --args="build/fixtures/ArraySum.class calculate (I)I 100"
+cargo run --release -- run build/fixtures/ArraySum.class --method calculate --descriptor "(I)I" --arg 100
+```
+
+Both return **5050**. The [example](tests/fixtures/ArraySum.java) fills an
+int array, then sums it with a Java enhanced for loop. One-dimensional
+boolean, byte, char and short arrays are supported too. Arrays can cross
+same-class method calls. The default array heap is 16 KiB per invocation.
+
 ## Scope
 
 Windows x86-64 is locally tested. CI targets Windows, Linux and macOS.

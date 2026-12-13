@@ -1,4 +1,4 @@
-# Integer bytecode profile
+# Integer and primitive array bytecode profile
 
 Both interpreters support the following Java 8 instructions.
 
@@ -6,12 +6,18 @@ Both interpreters support the following Java 8 instructions.
 | --- | --- |
 | Constants | nop, iconst_m1, iconst_0…5, bipush, sipush, ldc and ldc_w (Integer) |
 | Locals | iload, istore, their _0…_3 forms, iinc (unsigned index, signed byte delta) |
-| Stack | pop, dup, swap |
+| Stack | pop, dup, dup2, swap |
 | Arithmetic | iadd, isub, imul, idiv, irem, ineg |
 | Bits | ishl, ishr, iushr, iand, ior, ixor, i2b, i2c, i2s |
 | Comparisons | ifeq, ifne, iflt, ifge, ifgt, ifle and all six if_icmp variants |
 | Control | goto, goto_w, tableswitch, lookupswitch |
-| Calls | invokestatic via Methodref in the current class, ireturn, return |
+| Calls | invokestatic via Methodref in the current class, ireturn, areturn, return |
+| References | aconst_null, aload, astore, their _0�_3 forms, ifnull, ifnonnull, if_acmpeq, if_acmpne |
+| Arrays | newarray, arraylength, iaload, iastore, baload, bastore, caload, castore, saload, sastore |
+
+Array stores narrow to the element type. Boolean stores keep the low bit.
+Byte and short loads sign-extend. Char loads zero-extend. Only category-one
+slots are supported. Expressions requiring dup_x2 remain outside this subset.
 
 Offsets are signed, big-endian and relative to the opcode byte. The Kotlin
 listing prints absolute byte destinations, decimal pool indices and the
