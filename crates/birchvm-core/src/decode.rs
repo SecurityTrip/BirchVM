@@ -36,8 +36,14 @@ pub fn decode(r: &mut Reader<'_>, key: i32, mut mark: impl FnMut(usize)) -> Resu
     let byte = r.byte()?;
     let mut delta = 0;
     let arg = match byte {
-        0
-        | 2..=8
+        0..=8
+        | 0x2a..=0x2e
+        | 0x33..=0x35
+        | 0x4b..=0x4f
+        | 0x54..=0x56
+        | 0x5c
+        | 0xb0
+        | 0xbe
         | 0x1a..=0x1d
         | 0x3b..=0x3e
         | 0x57
@@ -60,14 +66,14 @@ pub fn decode(r: &mut Reader<'_>, key: i32, mut mark: impl FnMut(usize)) -> Resu
         | 0xb1 => 0,
         0x10 => r.byte()? as i8 as i32 as usize,
         0x11 => r.short()? as i16 as i32 as usize,
-        0x12 | 0x15 | 0x36 => r.byte()? as usize,
+        0x12 | 0x15 | 0x19 | 0x36 | 0x3a | 0xbc => r.byte()? as usize,
         0x13 | 0xb8 => r.short()?,
         0x84 => {
             let index = r.byte()?;
             delta = r.byte()? as i8 as i32;
             index as usize
         }
-        0x99..=0xa7 => target(r.short()? as i16 as i32)?,
+        0x99..=0xa7 | 0xc6 | 0xc7 => target(r.short()? as i16 as i32)?,
         0xc8 => target(r.int()?)?,
         0xaa | 0xab => {
             while !r.pos.is_multiple_of(4) {

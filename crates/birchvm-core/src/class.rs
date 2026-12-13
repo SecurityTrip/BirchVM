@@ -1,3 +1,4 @@
+use crate::heap::Kind;
 use crate::{Error::*, Result};
 
 #[derive(Clone, Copy)]
@@ -57,7 +58,8 @@ pub(crate) struct Method<'a> {
     pub locals: usize,
     pub stack: usize,
     pub args: usize,
-    pub returns: bool,
+    pub params: &'a [u8],
+    pub returns: Kind,
     pub id: usize,
 }
 
@@ -174,12 +176,6 @@ impl<'a> Class<'a> {
         self.method(self.utf(pair.short()?)?, self.utf(pair.short()?)?)
     }
     pub(crate) fn method(&self, name: &[u8], descriptor: &[u8]) -> Result<Method<'a>> {
-        let [b'(', args @ .., b')', ret] = descriptor else {
-            return Err(Signature);
-        };
-        if args.len() > 255 || args.iter().any(|&a| a != b'I') || !matches!(ret, b'I' | b'V') {
-            return Err(Signature);
-        }
         for (id, &pos) in self.methods.iter().enumerate() {
             if pos == 0 {
                 break;
@@ -189,17 +185,33 @@ impl<'a> Class<'a> {
                 pos,
             };
             let flags = r.short()?;
-            if self.utf(r.short()?)? != name || self.utf(r.short()?)? != descriptor {
+            let candidate = self.utf(r.short()?)?;
+            let signature = self.utf(r.short()?)?;
+            if candidate != name || signature != descriptor {
                 continue;
             }
             if flags & (0x8 | 0x20 | 0x100 | 0x400) != 8 {
+                return Err(Signature);
+            }
+            let mut rest = signature.strip_prefix(b"(").ok_or(Signature)?;
+            let mut args = 0;
+            while !rest.starts_with(b")") {
+                if Kind::read(&mut rest)? == Kind::Void || args >= 255 {
+                    return Err(Signature);
+                }
+                args += 1;
+            }
+            let params = &signature[1..signature.len() - rest.len()];
+            rest = &rest[1..];
+            let returns = Kind::read(&mut rest)?;
+            if !rest.is_empty() {
                 return Err(Signature);
             }
             let mut c = Reader::new(self.attributes(&mut r)?.ok_or(Format)?);
             let stack = c.short()?;
             let locals = c.short()?;
             let code = c.block()?;
-            if !(1..=65535).contains(&code.len()) || locals < args.len() || c.short()? != 0 {
+            if !(1..=65535).contains(&code.len()) || locals < args || c.short()? != 0 {
                 return Err(Format);
             }
             self.attributes(&mut c)?;
@@ -208,8 +220,9 @@ impl<'a> Class<'a> {
                 code,
                 locals,
                 stack,
-                args: args.len(),
-                returns: *ret == b'I',
+                args,
+                params,
+                returns,
                 id,
             });
         }

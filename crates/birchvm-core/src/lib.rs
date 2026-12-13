@@ -5,6 +5,7 @@
 mod class;
 mod decode;
 mod engine;
+mod heap;
 pub use class::Class;
 pub use engine::Vm;
 
@@ -26,6 +27,12 @@ pub enum Error {
     OperandStack,
     FrameLimit,
     SlotLimit,
+    HeapLimit,
+    TypeMismatch,
+    NullPointer,
+    NegativeArraySize,
+    ArrayBounds,
+    UnsupportedArray,
     StepLimit,
     DivisionByZero,
     Return,

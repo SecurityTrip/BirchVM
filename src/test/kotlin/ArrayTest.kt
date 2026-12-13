@@ -23,6 +23,17 @@ class ArrayTest {
         assertEquals(0, run("read", 0))
     }
 
+    @Test fun malformedArrayOperands() {
+        val code = owner.method("read", "(I)I").code
+        for ((at, byte) in listOf(4 to 0x1a, 4 to 0x1b, 6 to 0x33)) {
+            val changed = code.code.copyOf().apply { this[at] = byte.toByte() }
+            val failure = assertFailsWith<IllegalStateException> {
+                vm.execute(code.copy(code = changed), intArrayOf(0))
+            }
+            assertContains(failure.message!!, "pc=${if (byte == 0x1b) 4 else 6}")
+        }
+    }
+
     @Test fun referenceChecks() {
         for (method in listOf("read", "write")) for (index in listOf(-1, 1, Int.MAX_VALUE)) {
             assertContains(assertFails { run(method, index) }.message!!, "ArrayIndexOutOfBoundsException")

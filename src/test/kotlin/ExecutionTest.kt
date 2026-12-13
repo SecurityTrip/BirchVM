@@ -75,7 +75,7 @@ class ExecutionTest {
 
     @Test fun differential() {
         val lines = java.io.File(System.getProperty("oracle")).readLines()
-        assertTrue(lines.size >= 50)
+        assertTrue(lines.size >= 395)
         for (line in lines) {
             val parts = line.split(" ")
             val method = load(parts[0]).method(parts[1], parts[2])

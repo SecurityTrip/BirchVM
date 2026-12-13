@@ -1,3 +1,4 @@
+use crate::heap::{Heap, Kind, Slot};
 use crate::{
     Class,
     Error::*,
@@ -18,7 +19,7 @@ impl<'a> Frame<'a> {
     fn enter(
         method: Method<'a>,
         base: usize,
-        slots: &mut [i32],
+        slots: &mut [Slot],
         checked: &mut [bool; METHODS],
     ) -> Result<Self> {
         let sp = base + method.locals;
@@ -29,7 +30,7 @@ impl<'a> Frame<'a> {
             decode::validate(method.code)?;
             checked[method.id] = true;
         }
-        slots[base + method.args..sp].fill(0);
+        slots[base + method.args..sp].fill(Slot::Empty);
         Ok(Self {
             method,
             base,
@@ -43,14 +44,20 @@ impl<'a> Frame<'a> {
         }
         Ok(self.base + i)
     }
-    fn pop(&mut self, slots: &[i32]) -> Result<i32> {
+    fn pop(&mut self, slots: &[Slot]) -> Result<i32> {
+        self.pop_slot(slots)?.int()
+    }
+    fn pop_slot(&mut self, slots: &[Slot]) -> Result<Slot> {
         if self.sp <= self.base + self.method.locals {
             return Err(OperandStack);
         }
         self.sp -= 1;
         Ok(slots[self.sp])
     }
-    fn push(&mut self, slots: &mut [i32], value: i32) -> Result<()> {
+    fn push(&mut self, slots: &mut [Slot], value: i32) -> Result<()> {
+        self.push_slot(slots, Slot::Int(value))
+    }
+    fn push_slot(&mut self, slots: &mut [Slot], value: Slot) -> Result<()> {
         if self.sp >= self.base + self.method.locals + self.method.stack {
             return Err(OperandStack);
         }
@@ -60,18 +67,24 @@ impl<'a> Frame<'a> {
     }
 }
 
-/// Fixed slot arena. FRAMES includes the entry method. SLOTS counts i32 values.
-pub struct Vm<const FRAMES: usize, const SLOTS: usize> {
-    slots: [i32; SLOTS],
+/// Fixed slot arena. FRAMES includes the entry method. SLOTS counts tagged cells. HEAP counts 32-bit words.
+pub struct Vm<const FRAMES: usize, const SLOTS: usize, const HEAP: usize = 4096> {
+    slots: [Slot; SLOTS],
+    heap: [i32; HEAP],
 }
 
-impl<const FRAMES: usize, const SLOTS: usize> Default for Vm<FRAMES, SLOTS> {
+impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Default
+    for Vm<FRAMES, SLOTS, HEAP>
+{
     fn default() -> Self {
-        Self { slots: [0; SLOTS] }
+        Self {
+            slots: [Slot::Empty; SLOTS],
+            heap: [0; HEAP],
+        }
     }
 }
 
-impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
+impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOTS, HEAP> {
     /// Execute with a shared instruction budget across all calls.
     pub fn run(
         &mut self,
@@ -82,7 +95,10 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
         steps: usize,
     ) -> Result<Option<i32>> {
         let method = class.method(name.as_bytes(), descriptor.as_bytes())?;
-        if method.args != args.len() {
+        if method.args != args.len()
+            || method.params.contains(&b'[')
+            || matches!(method.returns, Kind::Array(_))
+        {
             return Err(Signature);
         }
         if FRAMES == 0 {
@@ -91,7 +107,13 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
         let s = &mut self.slots;
         let mut checked = [false; METHODS];
         let mut f = Frame::enter(method, 0, s, &mut checked)?;
-        s[..args.len()].copy_from_slice(args);
+        for (cell, &arg) in s.iter_mut().zip(args) {
+            *cell = Slot::Int(arg);
+        }
+        let mut heap = Heap {
+            words: &mut self.heap,
+            used: 0,
+        };
         let mut callers = [f; FRAMES];
         let mut depth = 0;
         for _ in 0..steps {
@@ -100,7 +122,10 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
                 pos: f.pc,
             };
             let key = if f.sp > f.base + f.method.locals {
-                s[f.sp - 1]
+                match s[f.sp - 1] {
+                    Slot::Int(v) => v,
+                    _ => 0,
+                }
             } else {
                 0
             };
@@ -118,7 +143,7 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
                     } else {
                         usize::from(op.byte - 0x1a)
                     };
-                    let v = s[f.local(i)?];
+                    let v = s[f.local(i)?].int()?;
                     f.push(s, v)?;
                 }
                 0x36 | 0x3b..=0x3e => {
@@ -128,21 +153,83 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
                         usize::from(op.byte - 0x3b)
                     };
                     let index = f.local(i)?;
-                    s[index] = f.pop(s)?;
+                    s[index] = Slot::Int(f.pop(s)?);
+                }
+                1 => f.push_slot(s, Slot::Null)?,
+                0x19 | 0x2a..=0x2d => {
+                    let index = if op.byte == 0x19 {
+                        a
+                    } else {
+                        usize::from(op.byte - 0x2a)
+                    };
+                    let value = s[f.local(index)?].reference()?;
+                    f.push_slot(s, value)?;
+                }
+                0x3a | 0x4b..=0x4e => {
+                    let index = if op.byte == 0x3a {
+                        a
+                    } else {
+                        usize::from(op.byte - 0x4b)
+                    };
+                    s[f.local(index)?] = f.pop_slot(s)?.reference()?;
+                }
+                0xbc => {
+                    let n = f.pop(s)?;
+                    f.push_slot(s, heap.allocate(a, n)?)?;
+                }
+                0xbe => {
+                    let reference = f.pop_slot(s)?;
+                    f.push(s, heap.length(reference)?)?;
+                }
+                0x2e | 0x33..=0x35 => {
+                    let index = f.pop(s)?;
+                    let reference = f.pop_slot(s)?;
+                    let (_, cell) = heap.element(reference, index, op.byte)?;
+                    f.push(s, *cell)?;
+                }
+                0x4f | 0x54..=0x56 => {
+                    let value = f.pop(s)?;
+                    let index = f.pop(s)?;
+                    let reference = f.pop_slot(s)?;
+                    let (kind, cell) = heap.element(reference, index, op.byte)?;
+                    *cell = match kind {
+                        4 => value & 1,
+                        5 => value as u16 as i32,
+                        8 => value as i8 as i32,
+                        9 => value as i16 as i32,
+                        _ => value,
+                    };
                 }
                 0x57 => {
-                    f.pop(s)?;
+                    f.pop_slot(s)?;
                 }
                 0x59 => {
-                    let v = f.pop(s)?;
-                    f.push(s, v)?;
-                    f.push(s, v)?;
+                    let value = f.pop_slot(s)?;
+                    f.push_slot(s, value)?;
+                    f.push_slot(s, value)?;
                 }
-                0x5f => {
-                    let b = f.pop(s)?;
-                    let a = f.pop(s)?;
-                    f.push(s, b)?;
-                    f.push(s, a)?;
+                0x5c | 0x5f => {
+                    let b = f.pop_slot(s)?;
+                    let a = f.pop_slot(s)?;
+                    if op.byte == 0x5c {
+                        for value in [a, b, a, b] {
+                            f.push_slot(s, value)?
+                        }
+                    } else {
+                        f.push_slot(s, b)?;
+                        f.push_slot(s, a)?;
+                    }
+                }
+                0xa5 | 0xa6 | 0xc6 | 0xc7 => {
+                    let rhs = if op.byte >= 0xc6 {
+                        Slot::Null
+                    } else {
+                        f.pop_slot(s)?.reference()?
+                    };
+                    let lhs = f.pop_slot(s)?.reference()?;
+                    if (lhs == rhs) == matches!(op.byte, 0xa5 | 0xc6) {
+                        f.pc = a
+                    }
                 }
                 0x74 | 0x91..=0x93 => {
                     let v = f.pop(s)?;
@@ -158,9 +245,9 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
                 }
                 0x84 => {
                     let i = f.local(a)?;
-                    s[i] = s[i].wrapping_add(op.delta);
+                    s[i] = Slot::Int(s[i].int()?.wrapping_add(op.delta));
                 }
-                0x99..=0xa6 => {
+                0x99..=0xa4 => {
                     let rhs = if op.byte >= 0x9f { f.pop(s)? } else { 0 };
                     let lhs = f.pop(s)?;
                     if match (op.byte - 0x99) % 6 {
@@ -188,27 +275,32 @@ impl<const FRAMES: usize, const SLOTS: usize> Vm<FRAMES, SLOTS> {
                         return Err(OperandStack);
                     }
                     // The caller's argument slice becomes the callee's first locals.
+                    let mut params = target.params;
+                    for &arg in &s[f.sp - target.args..f.sp] {
+                        heap.check(arg, Kind::read(&mut params)?)?;
+                    }
                     f.sp -= target.args;
                     callers[depth] = f;
                     depth += 1;
                     f = Frame::enter(target, f.sp, s, &mut checked)?;
                 }
-                0xac | 0xb1 => {
-                    if (op.byte == 0xac) != f.method.returns {
-                        return Err(Return);
-                    }
-                    let value = if f.method.returns {
-                        Some(f.pop(s)?)
-                    } else {
-                        None
+                0xac | 0xb0 | 0xb1 => {
+                    let value = match (op.byte, f.method.returns) {
+                        (0xb1, Kind::Void) => None,
+                        (0xac, Kind::Int) | (0xb0, Kind::Array(_)) => {
+                            let value = f.pop_slot(s)?;
+                            heap.check(value, f.method.returns)?;
+                            Some(value)
+                        }
+                        _ => return Err(Return),
                     };
                     if depth == 0 {
-                        return Ok(value);
+                        return value.map(Slot::int).transpose();
                     }
                     depth -= 1;
                     f = callers[depth];
                     if let Some(v) = value {
-                        f.push(s, v)?
+                        f.push_slot(s, v)?
                     }
                 }
                 byte => {

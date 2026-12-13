@@ -41,7 +41,7 @@ fn openjdk_vectors() {
     fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
-    assert!(vectors.lines().count() >= 372);
+    assert!(vectors.lines().count() >= 395);
     for line in vectors.lines() {
         let mut parts = line.split_whitespace();
         let data = fixture(parts.next().unwrap());
@@ -77,10 +77,7 @@ fn failures_and_reuse() {
         vm.run(&class, "unsupported", "(I)I", &[1], 50),
         Err(Error::ExternalCall)
     );
-    assert!(matches!(
-        vm.run(&class, "array", "(I)I", &[1], 50),
-        Err(Error::UnsupportedOpcode { byte: 0xbc, .. })
-    ));
+    assert_eq!(vm.run(&class, "array", "(I)I", &[1], 50), Ok(Some(1)));
     assert_eq!(
         vm.run(&class, "div", "(II)I", &[1, 0], 50),
         Err(Error::DivisionByZero)
@@ -103,4 +100,59 @@ fn branch_into_operand() {
         Vm::<4, 64>::default().run(&class, "calculate", "(I)I", &[5], 100),
         Err(Error::Branch)
     );
+}
+
+#[test]
+fn bounded_array_heap_and_reuse() {
+    let bytes = fixture("ArraySum");
+    let class = Class::parse(&bytes).unwrap();
+    let mut vm = Vm::<4, 64, 102>::default();
+    let mut run = |method: &str, n| vm.run(&class, method, "(I)I", &[n], 10000);
+    assert_eq!(run("calculate", 100), Ok(Some(5050)));
+    for n in [101, i32::MAX] {
+        assert_eq!(run("calculate", n), Err(Error::HeapLimit));
+    }
+    assert_eq!(run("calculate", -1), Err(Error::NegativeArraySize));
+    assert_eq!(run("empty", 51), Ok(Some(0)));
+    assert_eq!(run("empty", 52), Err(Error::HeapLimit));
+    for method in ["read", "write"] {
+        for i in [-1, 1, i32::MAX] {
+            assert_eq!(run(method, i), Err(Error::ArrayBounds));
+        }
+    }
+    assert_eq!(run("write", 0), Ok(Some(9)));
+    assert_eq!(run("read", 0), Ok(Some(0)));
+    assert_eq!(run("alias", 42), Ok(Some(42)));
+    assert_eq!(
+        vm.run(&class, "missing", "()I", &[], 100),
+        Err(Error::NullPointer)
+    );
+    assert_eq!(
+        vm.run(&class, "update", "([II)[I", &[0, 1], 100),
+        Err(Error::Signature)
+    );
+    assert!(matches!(
+        vm.run(&class, "unsupported", "(I)I", &[1], 50),
+        Err(Error::UnsupportedOpcode { byte: 0xbd, .. })
+    ));
+}
+
+#[test]
+fn malformed_array_operands() {
+    let original = fixture("ArraySum");
+    // Match javac's read(int) body. Substitute iload_0, iload_1 or baload.
+    let code = [0x04, 0xbc, 10, 0x4c, 0x2b, 0x1a, 0x2e, 0xac];
+    let start = original
+        .windows(code.len())
+        .position(|w| w == code)
+        .unwrap();
+    for (offset, byte) in [(4, 0x1a), (4, 0x1b), (6, 0x33)] {
+        let mut bytes = original.clone();
+        bytes[start + offset] = byte;
+        let class = Class::parse(&bytes).unwrap();
+        assert_eq!(
+            Vm::<1, 8, 3>::default().run(&class, "read", "(I)I", &[0], 100),
+            Err(Error::TypeMismatch)
+        );
+    }
 }

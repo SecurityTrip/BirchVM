@@ -8,7 +8,11 @@ public class Oracle {
 
     private static void write(java.io.PrintStream out) {
         int[] values = {Integer.MIN_VALUE, -50000, -1, 0, 1, 5, 100000, Integer.MAX_VALUE};
+        for (int n : new int[]{0, 1, 2, 10, 100, 1024, 4094})
+            out.println("ArraySum calculate (I)I " + ArraySum.calculate(n) + " " + n);
         for (int a : values) {
+            out.println("ArraySum alias (I)I " + ArraySum.alias(a) + " " + a);
+            out.println("ArraySum narrow (I)I " + ArraySum.narrow(a) + " " + a);
             out.println("Profile dense (I)I " + Profile.dense(a) + " " + a);
             out.println("Profile sparse (I)I " + Profile.sparse(a) + " " + a);
             out.println("Profile nested (I)I " + Profile.nested(a) + " " + a);
