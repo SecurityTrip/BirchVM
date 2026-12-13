@@ -2,6 +2,12 @@
 
 These are development milestones, not published releases.
 
+The desktop integer subset of 0.0.1–0.0.4 passes local checks. See
+[compatibility](COMPATIBILITY.md) for precise limits. Remote CI and a complete
+class verifier remain outstanding. Next, introduce typed slots and a bounded
+heap in Kotlin, then compare primitive array operations with OpenJDK before
+porting them to Rust.
+
 * 0.0.1 Audit, reproducible Java 8 fixtures, parser checks and CI.
 * 0.0.2 Integer control flow, switches, disassembly.
 * 0.0.3 Descriptors and bounded static calls, including recursion.

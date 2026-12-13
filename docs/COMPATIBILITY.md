@@ -1,5 +1,26 @@
 # Compatibility
 
+## Current development build
+
+The Kotlin reference and Rust core implement the [integer profile](BYTECODE.md)
+for 52.0 classes and [same-class static calls](CLASS_LOADING.md). Both match
+OpenJDK on the 372 vectors in [the test suite](TESTING.md). The Arithmetic
+fixture exercises the original calculation. No JDK is used by the native CLI.
+
+| Target | Local evidence |
+| --- | --- |
+| Windows x86-64 | Gradle and Cargo tests, native release CLI |
+| Linux x86-64, macOS ARM64, wasm32-unknown-unknown | Rust core cross-build only |
+| thumbv6m-none-eabi | Rust core release cross-build only |
+| ESP32-S3, RP2040, RP2350, STM32 | No board port or physical tests |
+
+Cross-compilation verified.
+Physical hardware execution not verified.
+
+No objects, arrays, class initialization, cross-class calls, exceptions, GC,
+JARs, application images, Java library, Kotlin guest runtime or hardware SDK.
+See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.
+
 ## Baseline audit (ed087e5)
 
 Gradle build succeeded on Windows with the JDK 21 toolchain. No test sources.
