@@ -41,7 +41,7 @@ fn openjdk_vectors() {
     fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
-    assert!(vectors.lines().count() >= 422);
+    assert!(vectors.lines().count() >= 423);
     let inputs = object_inputs();
     let objects = classes(&inputs);
     for line in vectors.lines() {
@@ -236,5 +236,35 @@ fn object_lifecycle() {
     assert_eq!(
         vm.run_classes(&duplicates, "once", "()I", &[], 1000),
         Err(Error::DuplicateClass)
+    );
+}
+
+#[test]
+fn linkage_errors() {
+    let mut vm = Vm::<16, 128>::default();
+    let mut class = fixture("Plus");
+    // Make the superclass entry point to Plus itself.
+    let at = class.windows(6).position(|w| w == b"\x00\x04Base").unwrap();
+    class[at + 2..at + 6].copy_from_slice(b"Plus");
+    let cycle = Class::parse(&class).unwrap();
+    assert_eq!(
+        vm.run(&cycle, "test", "()V", &[], 100),
+        Err(Error::CircularHierarchy)
+    );
+
+    let mut inputs = object_inputs();
+    let at = inputs[0]
+        .windows(8)
+        .position(|w| w.starts_with(&[0x2a, 0x1b, 0xb9]) && w.ends_with(&[2, 0, 0xac]))
+        .unwrap();
+    inputs[0][at + 6] = 1;
+    let set = classes(&inputs);
+    assert_eq!(
+        vm.run_classes(&set, "evaluate", "(I)I", &[3], 1000),
+        Err(Error::Format)
+    );
+    assert_eq!(
+        Vm::<1, 64>::default().run_classes(&set, "once", "()I", &[], 100),
+        Err(Error::FrameLimit)
     );
 }

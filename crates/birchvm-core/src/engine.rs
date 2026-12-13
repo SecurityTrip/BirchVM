@@ -103,7 +103,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         self.run_classes(core::slice::from_ref(class), name, descriptor, args, steps)
     }
 
-    /// Link a closed class set. The first class supplies the public entry point.
+    /// Link a closed class set. The first class supplies the static entry point.
     /// Each run owns fresh static state and heap storage.
     pub fn run_classes(
         &mut self,

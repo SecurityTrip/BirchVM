@@ -58,6 +58,7 @@ class DefaultImpl implements Second {
 }
 
 public class ObjectDemo {
+    public static int inheritedField() { return DefaultImpl.FIRST + 10 * Order.sequence; }
     public static int defaults(int x) {
         DefaultImpl impl = new DefaultImpl();
         First first = impl;

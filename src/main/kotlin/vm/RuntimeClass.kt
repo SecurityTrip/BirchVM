@@ -21,7 +21,9 @@ class RuntimeLoader(files: List<ClassFile>) {
         fun link(c: RuntimeClass) {
             if (c in c.types) return
             check(visiting.add(c)) { "Circular hierarchy" }
+            c.fieldOrder.add(c)
             val file = c.file
+            require(file.interfaces.size <= 32) { "Interface limit" }
             val superName = requireNotNull(file.superClassName)
             if (superName != OBJECT) {
                 val parent = load(superName)
@@ -36,7 +38,9 @@ class RuntimeLoader(files: List<ClassFile>) {
                 require(iface.file.isInterface)
                 link(iface)
                 c.types.addAll(iface.types)
+                c.fieldOrder.addAll(iface.fieldOrder)
             }
+            c.parent?.let { c.fieldOrder.addAll(it.fieldOrder) }
             c.types.add(c)
             for (field in file.fields) {
                 val type = DescriptorParser.field(field.descriptor)
@@ -62,13 +66,14 @@ class RuntimeClass internal constructor(internal val file: ClassFile, internal v
     private val linked by lazy { RuntimeLoader(listOf(file)).classes.single() }
     private val cache = mutableMapOf<Pair<String, String>, RuntimeMethod>()
     internal var parent: RuntimeClass? = null
+    internal val fieldOrder = linkedSetOf<RuntimeClass>()
     internal val types = linkedSetOf<RuntimeClass>()
     internal val fields = mutableListOf<Field>()
     internal val declared = mutableListOf<Field>()
     internal val hierarchy get() = generateSequence(this) { it.parent }
 
     internal fun field(name: String, descriptor: String): Field =
-        hierarchy.flatMap { it.declared }.firstOrNull { it.name == name && it.type.descriptor == descriptor }
+        fieldOrder.asSequence().flatMap { it.declared }.firstOrNull { it.name == name && it.type.descriptor == descriptor }
             ?: error("Missing field $name $descriptor")
 
     /** Resolve a static entry method by exact name and descriptor. */

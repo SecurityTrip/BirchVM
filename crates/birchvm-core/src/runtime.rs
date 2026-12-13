@@ -15,6 +15,7 @@ struct Layout {
     parent: Option<usize>,
     types: u32,
     order: [u8; CLASSES],
+    field_order: [u8; CLASSES],
     inherited: usize,
     size: usize,
     static_base: usize,
@@ -25,6 +26,11 @@ impl Layout {
         if self.types & (1 << id) == 0 {
             self.order[self.types.count_ones() as usize] = id as u8;
             self.types |= 1 << id;
+        }
+    }
+    fn inherit_fields(&mut self, other: &Self) {
+        for &id in &other.field_order[..other.types.count_ones() as usize] {
+            self.append(id as usize);
         }
     }
     fn inherit(&mut self, other: &Self) {
@@ -173,6 +179,10 @@ impl<'a> Runtime<'a> {
                 .find(|&i| done & (1 << i) == 0 && edges[i] & !done == 0)
                 .ok_or(CircularHierarchy)?;
             let mut layout = rt.layout[i];
+            // Field resolution visits the class, its direct interfaces and
+            // their ancestors, then the superclass (JVMS 5.4.3.2).
+            let mut fields = Layout::default();
+            fields.append(i);
             if let Some(p) = layout.parent {
                 layout.inherit(&rt.layout[p]);
                 layout.inherited = rt.layout[p].size;
@@ -182,7 +192,12 @@ impl<'a> Runtime<'a> {
             while interfaces.pos < classes[i].interfaces.len() {
                 let id = rt.id(classes[i].class_name(interfaces.short()?)?)?;
                 layout.inherit(&rt.layout[id]);
+                fields.inherit_fields(&rt.layout[id]);
             }
+            if let Some(p) = layout.parent {
+                fields.inherit_fields(&rt.layout[p]);
+            }
+            layout.field_order = fields.order;
             layout.append(i);
             rt.layout[i] = layout;
             done |= 1 << i;
@@ -239,8 +254,9 @@ impl<'a> Runtime<'a> {
     }
 
     pub fn field(&self, member: &Member, is_static: bool) -> Result<Location<'a>> {
-        let mut owner = Some(self.id(member.owner)?);
-        while let Some(i) = owner {
+        let source = self.layout[self.id(member.owner)?];
+        for &id in &source.field_order[..source.types.count_ones() as usize] {
+            let i = id as usize;
             let layout = self.layout[i];
             let mut index = if is_static {
                 layout.static_base
@@ -263,7 +279,6 @@ impl<'a> Runtime<'a> {
                 }
                 index += usize::from(field.is_static == is_static);
             }
-            owner = layout.parent;
         }
         Err(MissingField)
     }

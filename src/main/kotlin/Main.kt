@@ -8,7 +8,7 @@ import java.io.File
 /** Run a compiled static method, or print its decoded instructions with --disassemble. */
 fun main(args: Array<String>) {
     val options = if (args.isEmpty()) arrayOf("build/fixtures/RecursiveFactorial.class", "calculate", "(I)I", "5") else args
-    require(options.size >= 3) { "FILE METHOD DESCRIPTOR [--disassemble | INT ...]" }
+    require(options.size >= 3) { "FILE METHOD DESCRIPTOR [--class FILE | --classpath DIR] [--disassemble | INT ...]" }
     val parser = ClassFileParser()
     val entry = File(options[0]).canonicalFile
     val paths = mutableListOf(entry)
@@ -22,7 +22,9 @@ fun main(args: Array<String>) {
             "--classpath" -> {
                 val dir = File(argsLeft.next())
                 require(dir.isDirectory)
-                for (file in dir.walkTopDown().filter { it.extension == "class" }) {
+                for (file in dir.walkTopDown().maxDepth(33)
+                    .onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                    .filter { it.isFile && it.extension == "class" && !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
                     if (file.canonicalFile != entry) paths.add(file)
                     require(paths.size <= 32)
                 }
@@ -31,6 +33,7 @@ fun main(args: Array<String>) {
         }
         require(paths.size <= 32)
     }
+    require(paths.sumOf { it.length() } <= 16L * 1024 * 1024) { "Class set exceeds 16 MiB" }
     val files = paths.map(parser::parse)
     val owner = RuntimeLoader(files).load(files.first().className)
     val method = owner.method(options[1], options[2])

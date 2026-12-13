@@ -7,6 +7,7 @@ public class Oracle {
     }
 
     private static void write(java.io.PrintStream out) {
+        out.println("ObjectDemo inheritedField ()I " + ObjectDemo.inheritedField());
         out.println("ObjectDemo cycle ()I " + ObjectDemo.cycle());
         out.println("ObjectDemo calculate (I)I " + ObjectDemo.calculate(10) + " 10");
         int[] values = {Integer.MIN_VALUE, -50000, -1, 0, 1, 5, 100000, Integer.MAX_VALUE};

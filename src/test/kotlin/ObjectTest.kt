@@ -13,6 +13,7 @@ class ObjectTest {
     @Test fun staticInitializationAndDispatch() {
         val vm = BytecodeInterpreter()
         repeat(2) {
+            assertEquals(11, vm.execute(objectDemo.method("inheritedField", "()I")))
             assertEquals(144, vm.execute(objectDemo.method("defaults", "(I)I"), intArrayOf(3)))
             assertEquals(1025, vm.execute(objectDemo.method("once", "()I")))
             assertEquals(32, vm.execute(objectDemo.method("cycle", "()I")))
@@ -20,6 +21,21 @@ class ObjectTest {
             assertEquals(32, vm.execute(objectDemo.method("evaluate", "(I)I"), intArrayOf(3)))
             assertEquals(-18, vm.execute(objectDemo.method("evaluate", "(I)I"), intArrayOf(-3)))
         }
+    }
+
+    @Test fun linkageErrors() {
+        val file = ClassFileParser().parse(fixture("Plus"))
+        assertContains(assertFails { RuntimeLoader(listOf(file.copy(superClass = file.thisClass))) }.message!!,
+            "Circular hierarchy")
+        val dispatch = objectDemo.method("dispatch", "(LOperation;I)I").code
+        val invoke = dispatch.code.indexOf(0xb9.toByte())
+        assertTrue(invoke >= 0)
+        val invalid = dispatch.code.copyOf().apply { this[invoke + 4] = 1 }
+        assertContains(assertFails { BytecodeInterpreter().execute(dispatch.copy(code = invalid)) }.message!!,
+            "Invalid invokeinterface")
+        assertContains(assertFails {
+            BytecodeInterpreter(maxFrames = 1).execute(objectDemo.method("once", "()I"))
+        }.message!!, "StackOverflowError")
     }
 
     @Test fun failures() {
