@@ -20,6 +20,13 @@ full bytecode verification remain outstanding.
 0.0.6 implements [mark and sweep](GARBAGE_COLLECTOR.md) and heap counters.
 Both interpreters pass the bounded cyclic graph stress test.
 
+### Experimental hardware path
+
+The single-method BVM1 linker, Kotlin/Java hardware API and desktop
+simulator pass Blink tests. An experimental C port executed the same image
+on an ESP8266 from RAM. See [hardware evidence](HARDWARE_SUPPORT.md).
+ESP32-S3 firmware and a persistent update path remain separate milestones.
+
 ### Milestones
 
 * 0.0.1 Audit, reproducible Java 8 fixtures, parser checks and CI.

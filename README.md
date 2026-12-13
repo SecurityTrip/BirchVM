@@ -3,7 +3,19 @@
 BirchVM runs a small Java 8 bytecode profile in a Kotlin reference interpreter
 and an allocation-free Rust core. The first target is a predictable
 runtime for embedded applications. The desktop CLI runs compiled methods
-without a JDK. Hardware APIs, firmware and a Kotlin guest runtime are future work.
+without a JDK. The separate [BVM1 profile](docs/APPLICATION_IMAGE.md) runs a Kotlin
+or Java Blink application in a simulator and on one tested ESP8266 board.
+
+## Run Kotlin Blink
+
+```sh
+bash gradlew :examples:blink:simulate
+```
+
+This compiles [Blink.kt](examples/blink/src/main/kotlin/Blink.kt), links
+examples/blink/build/Blink.bvm and simulates four GPIO2 cycles. The
+[ESP8266 RAM probe](platforms/esp8266/README.md) runs the same bytes
+on the device. Read the hardware requirements before resetting a board.
 
 ## Run a method
 
@@ -71,7 +83,7 @@ dedicated to the application. See [class loading](docs/CLASS_LOADING.md).
 ## Scope
 
 Windows x86-64 is locally tested. CI targets Windows, Linux and macOS.
-The core cross-compiles for Cortex-M0+, with no board execution claim.
+The core cross-compiles for Cortex-M0+, with no Cortex-M board execution claim.
 Use trusted classes with static int parameters and int or void results.
 The Kotlin host implementation does not imply Kotlin guest library support.
 

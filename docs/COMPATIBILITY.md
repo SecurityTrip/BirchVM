@@ -12,16 +12,17 @@ fixture exercises the original calculation. No JDK is used by the native CLI.
 | Windows x86-64 | Gradle and Cargo tests, native release CLI |
 | Linux x86-64, macOS ARM64, wasm32-unknown-unknown | Rust core cross-build only |
 | thumbv6m-none-eabi | Rust core release cross-build only |
+| ESP-12E (ESP8266) | BVM1 RAM interpreter, LED blink and UART readback |
 | ESP32-S3, RP2040, RP2350, STM32 | No board port or physical tests |
 
-Cross-compilation verified.
-Physical hardware execution not verified.
+See [hardware evidence](HARDWARE_SUPPORT.md) for the distinction between the two engines.
 
 Supported arrays are one-dimensional int, byte, boolean, char and short arrays.
 Class instances, int and reference fields, constructors, abstract classes,
 inheritance, virtual calls and interface defaults are supported.
 No reference arrays, Java exception handlers,
-JARs, application images, Java library, Kotlin guest runtime or hardware SDK.
+JARs or complete Java/Kotlin libraries. The [BVM1](APPLICATION_IMAGE.md)
+Blink profile provides GPIO2, timers and byte UART through a separate SDK.
 See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.
 
 ## Baseline audit (ed087e5)
