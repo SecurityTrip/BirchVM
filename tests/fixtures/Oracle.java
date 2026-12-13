@@ -13,6 +13,7 @@ public class Oracle {
         for (int n : new int[]{0, 1, 2, 10, 100, 1024, 4094})
             out.println("ArraySum calculate (I)I " + ArraySum.calculate(n) + " " + n);
         for (int a : values) {
+            out.println("ObjectDemo defaults (I)I " + ObjectDemo.defaults(a) + " " + a);
             out.println("ObjectDemo evaluate (I)I " + ObjectDemo.evaluate(a) + " " + a);
             out.println("ObjectDemo graph (I)I " + ObjectDemo.graph(a) + " " + a);
             out.println("ArraySum alias (I)I " + ArraySum.alias(a) + " " + a);

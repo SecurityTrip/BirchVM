@@ -1,5 +1,5 @@
 use crate::heap::{Heap, Kind, Slot};
-use crate::runtime::{CLASSES, OBJECT, Runtime};
+use crate::runtime::{CLASSES, Initializers, OBJECT, Runtime};
 use crate::{
     Class,
     Error::*,
@@ -14,6 +14,7 @@ struct Frame<'a> {
     base: usize,
     pc: usize,
     sp: usize,
+    pending: Initializers,
 }
 
 impl<'a> Frame<'a> {
@@ -40,6 +41,7 @@ impl<'a> Frame<'a> {
             base,
             pc: 0,
             sp,
+            pending: Initializers::default(),
         })
     }
     fn local(&self, i: usize) -> Result<usize> {
@@ -137,24 +139,15 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
         };
         let mut callers = [f; FRAMES];
         let mut depth = 0;
-        let mut pending = Some(method.owner);
+        f.pending = rt.plan(method.owner);
         for _ in 0..steps {
-            // Reserve subclass frames first. Superclass initializers execute
-            // above them, using the same frame and instruction limits.
-            while let Some(id) = pending.take() {
-                if !rt.needs_init(id) {
-                    break;
+            if let Some(init) = rt.next_initializer(&mut f.pending)? {
+                if depth + 1 >= FRAMES {
+                    return Err(FrameLimit);
                 }
-                let (parent, init) = rt.begin(id)?;
-                pending = parent;
-                if let Some(init) = init {
-                    if depth + 1 >= FRAMES {
-                        return Err(FrameLimit);
-                    }
-                    callers[depth] = f;
-                    depth += 1;
-                    f = Frame::enter(init, f.sp, s, &mut checked)?;
-                }
+                callers[depth] = f;
+                depth += 1;
+                f = Frame::enter(init, f.sp, s, &mut checked)?;
             }
             let class = &classes[f.method.owner];
             let pc = f.pc;
@@ -319,7 +312,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     let size = rt.size(id)?;
                     if rt.needs_init(id) {
                         f.pc = pc;
-                        pending = Some(id);
+                        f.pending = rt.plan(id);
                         continue;
                     }
                     f.push_slot(s, heap.instance(id, size)?)?;
@@ -341,7 +334,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                     let field = rt.field(&member, is_static)?;
                     if is_static && rt.needs_init(field.owner) {
                         f.pc = pc;
-                        pending = Some(field.owner);
+                        f.pending = rt.plan(field.owner);
                         continue;
                     }
                     let value = if matches!(op.byte, 0xb3 | 0xb5) {
@@ -412,7 +405,7 @@ impl<const FRAMES: usize, const SLOTS: usize, const HEAP: usize> Vm<FRAMES, SLOT
                         }
                     } else if rt.needs_init(target.owner) {
                         f.pc = pc;
-                        pending = Some(target.owner);
+                        f.pending = rt.plan(target.owner);
                         continue;
                     }
                     if depth + 1 >= FRAMES {

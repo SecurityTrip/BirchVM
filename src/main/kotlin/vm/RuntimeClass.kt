@@ -31,9 +31,6 @@ class RuntimeLoader(files: List<ClassFile>) {
                 c.types.addAll(parent.types)
                 c.fields.addAll(parent.fields)
             }
-            if (file.isInterface) require(file.methods.none { !it.isStatic && !it.isAbstract }) {
-                "Default methods unsupported"
-            }
             for (index in file.interfaces) {
                 val iface = load(file.constantPool.getClassName(index))
                 require(iface.file.isInterface)
@@ -80,10 +77,22 @@ class RuntimeClass internal constructor(internal val file: ClassFile, internal v
         return (if (loader == null) linked else this).resolve(name, descriptor, true)
     }
 
+    // A concrete class method wins. Otherwise only declarations without a
+    // more specific declaring subinterface can supply a default body.
+    internal fun declaration(name: String, descriptor: String): RuntimeClass? {
+        if (name.startsWith('<')) return this
+        hierarchy.firstOrNull { it.file.findMethod(name, descriptor) != null }?.let { return it }
+        val candidates = types.filter {
+            it.file.isInterface && it.file.findMethod(name, descriptor)?.isStatic == false
+        }
+        val maximal = candidates.filter { c -> candidates.none { it != c && c in it.types } }
+        val defaults = maximal.filter { it.file.findMethod(name, descriptor)?.isAbstract == false }
+        check(defaults.size <= 1) { "Ambiguous default method" }
+        return defaults.firstOrNull() ?: maximal.firstOrNull()
+    }
+
     internal fun resolve(name: String, descriptor: String, static: Boolean): RuntimeMethod {
-        val owner = if (name.startsWith('<')) this else hierarchy.firstOrNull {
-            it.file.findMethod(name, descriptor) != null
-        } ?: error("Missing method $name$descriptor")
+        val owner = declaration(name, descriptor) ?: error("Missing method $name$descriptor")
         val info = owner.file.findMethod(name, descriptor) ?: error("Missing method $name$descriptor")
         require(info.isStatic == static && !info.isNative && !info.isAbstract && info.accessFlags and 0x20 == 0) {
             "Invalid invocation $name$descriptor"

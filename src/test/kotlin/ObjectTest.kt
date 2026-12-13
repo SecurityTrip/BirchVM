@@ -5,7 +5,7 @@ import ru.securitytrip.classfile.classfile.ClassFileParser
 import ru.securitytrip.vm.*
 
 internal val objectDemo by lazy {
-    val names = "ObjectDemo MathUtils CycleA CycleB Base Plus Times Link Operation NamedOperation"
+    val names = "ObjectDemo MathUtils CycleA CycleB Base Plus Times Link Operation NamedOperation Order First Second DefaultImpl"
     RuntimeLoader(names.split(' ').map { ClassFileParser().parse(fixture(it)) }).load("ObjectDemo")
 }
 
@@ -13,6 +13,7 @@ class ObjectTest {
     @Test fun staticInitializationAndDispatch() {
         val vm = BytecodeInterpreter()
         repeat(2) {
+            assertEquals(144, vm.execute(objectDemo.method("defaults", "(I)I"), intArrayOf(3)))
             assertEquals(1025, vm.execute(objectDemo.method("once", "()I")))
             assertEquals(32, vm.execute(objectDemo.method("cycle", "()I")))
             assertEquals(110, vm.execute(objectDemo.method("calculate", "(I)I"), intArrayOf(10)))

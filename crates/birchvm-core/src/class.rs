@@ -52,6 +52,7 @@ pub struct Class<'a> {
     name: &'a [u8],
     pub(crate) parent: &'a [u8],
     pub(crate) flags: usize,
+    pub(crate) has_defaults: bool,
     pub(crate) interfaces: &'a [u8],
     pub(crate) fields: Reader<'a>,
 }
@@ -83,6 +84,7 @@ impl<'a> Class<'a> {
             name: &[],
             parent: &[],
             flags: 0,
+            has_defaults: false,
             interfaces: &[],
             fields: r,
         };
@@ -130,9 +132,7 @@ impl<'a> Class<'a> {
         for i in 0..count {
             class.methods[i] = r.pos;
             let access = r.short()?;
-            if flags & 0x200 != 0 && access & (0x8 | 0x400) == 0 {
-                return Err(UnsupportedClass);
-            }
+            class.has_defaults |= flags & 0x200 != 0 && access & (0x8 | 0x400) == 0;
             class.utf(r.short()?)?;
             class.utf(r.short()?)?;
             class.attributes(&mut r)?;
@@ -211,7 +211,7 @@ impl<'a> Class<'a> {
         let tag = match opcode {
             0xb2..=0xb5 => 9,
             0xb9 => 11,
-            0xb8 if self.entry(index, 11).is_ok() => 11,
+            0xb7 | 0xb8 if self.entry(index, 11).is_ok() => 11,
             _ => 10,
         };
         let mut reference = self.entry(index, tag)?;

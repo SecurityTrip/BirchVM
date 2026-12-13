@@ -40,7 +40,30 @@ class Link {
 class CycleA { static int a = CycleB.b + 1; }
 class CycleB { static int b = CycleA.a + 2; }
 
+class Order {
+    static int sequence;
+    static int mark(int n) { sequence = sequence * 10 + n; return n; }
+}
+interface First {
+    int FIRST = Order.mark(1);
+    default int add(int x) { return x + FIRST; }
+}
+interface Second extends First {
+    int SECOND = Order.mark(2);
+    default int add(int x) { return First.super.add(x) + SECOND; }
+    static int triple(int n) { return 3 * n; }
+}
+class DefaultImpl implements Second {
+    static int marker = Order.mark(3);
+}
+
 public class ObjectDemo {
+    public static int defaults(int x) {
+        DefaultImpl impl = new DefaultImpl();
+        First first = impl;
+        return Order.sequence + first.add(x) + impl.add(x) + Second.triple(x);
+    }
+
     static int start = MathUtils.square(2);
     static Link root;
 

@@ -14,9 +14,31 @@ pub const OBJECT: &[u8] = b"java/lang/Object";
 struct Layout {
     parent: Option<usize>,
     types: u32,
+    order: [u8; CLASSES],
     inherited: usize,
     size: usize,
     static_base: usize,
+}
+
+impl Layout {
+    fn append(&mut self, id: usize) {
+        if self.types & (1 << id) == 0 {
+            self.order[self.types.count_ones() as usize] = id as u8;
+            self.types |= 1 << id;
+        }
+    }
+    fn inherit(&mut self, other: &Self) {
+        for &id in &other.order[..other.types.count_ones() as usize] {
+            self.append(id as usize);
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Initializers {
+    owner: usize,
+    remaining: u32,
+    cursor: usize,
 }
 
 /// Per-execution linkage. A type mask includes the class, its ancestors and all interfaces.
@@ -150,31 +172,70 @@ impl<'a> Runtime<'a> {
             let i = (0..classes.len())
                 .find(|&i| done & (1 << i) == 0 && edges[i] & !done == 0)
                 .ok_or(CircularHierarchy)?;
-            let mut types = 1 << i;
-            for j in 0..classes.len() {
-                if edges[i] & (1 << j) != 0 {
-                    types |= rt.layout[j].types
-                }
+            let mut layout = rt.layout[i];
+            if let Some(p) = layout.parent {
+                layout.inherit(&rt.layout[p]);
+                layout.inherited = rt.layout[p].size;
+                layout.size += layout.inherited;
             }
-            rt.layout[i].types = types;
-            if let Some(p) = rt.layout[i].parent {
-                rt.layout[i].inherited = rt.layout[p].size;
-                rt.layout[i].size += rt.layout[p].size;
+            let mut interfaces = Reader::new(classes[i].interfaces);
+            while interfaces.pos < classes[i].interfaces.len() {
+                let id = rt.id(classes[i].class_name(interfaces.short()?)?)?;
+                layout.inherit(&rt.layout[id]);
             }
+            layout.append(i);
+            rt.layout[i] = layout;
             done |= 1 << i;
         }
         Ok(rt)
     }
 
-    pub fn begin(&mut self, id: usize) -> Result<(Option<usize>, Option<Method<'a>>)> {
-        self.started |= 1 << id;
-        let init = match self.classes[id].method(id, b"<clinit>", b"()V") {
-            Ok(m) if m.flags & (8 | 0x400) == 8 => Some(m),
-            Ok(_) => return Err(Signature),
-            Err(MissingMethod) => None,
-            Err(e) => return Err(e),
-        };
-        Ok((self.layout[id].parent, init))
+    // Reserve classes up front for reentrant initialization. Default-bearing
+    // interfaces start individually, in left-to-right depth-first order.
+    pub fn plan(&mut self, owner: usize) -> Initializers {
+        let mut remaining = 0;
+        if self.classes[owner].flags & 0x200 != 0 {
+            remaining = 1 << owner;
+        } else {
+            for (id, c) in self.classes.iter().enumerate() {
+                if !self.subtype(owner, id) || !self.needs_init(id) {
+                    continue;
+                }
+                if c.flags & 0x200 == 0 {
+                    self.started |= 1 << id
+                } else if !c.has_defaults {
+                    continue;
+                }
+                remaining |= 1 << id;
+            }
+        }
+        Initializers {
+            owner,
+            remaining,
+            cursor: 0,
+        }
+    }
+
+    pub fn next_initializer(&mut self, plan: &mut Initializers) -> Result<Option<Method<'a>>> {
+        while plan.remaining != 0 {
+            let id = self.layout[plan.owner].order[plan.cursor] as usize;
+            plan.cursor += 1;
+            if plan.remaining & (1 << id) == 0 {
+                continue;
+            }
+            plan.remaining &= !(1 << id);
+            if self.classes[id].flags & 0x200 != 0 && !self.needs_init(id) {
+                continue;
+            }
+            self.started |= 1 << id;
+            match self.classes[id].method(id, b"<clinit>", b"()V") {
+                Ok(m) if m.flags & (8 | 0x400) == 8 => return Ok(Some(m)),
+                Ok(_) => return Err(Signature),
+                Err(MissingMethod) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
     }
 
     pub fn field(&self, member: &Member, is_static: bool) -> Result<Location<'a>> {
@@ -215,17 +276,37 @@ impl<'a> Runtime<'a> {
                 result => return result,
             }
         }
-        if self.classes[id].flags & 0x200 != 0 {
-            for (i, c) in self.classes.iter().enumerate() {
-                if i != id && self.subtype(id, i) {
-                    match c.method(i, name, desc) {
-                        Err(MissingMethod) => (),
-                        result => return result,
-                    }
+        // Suppress inherited interface declarations when a subinterface
+        // redeclares the same signature, even if it makes the method abstract.
+        let mut declarations = 0u32;
+        let mut shadowed = 0u32;
+        for (i, c) in self.classes.iter().enumerate() {
+            if i == id || !self.subtype(id, i) || c.flags & 0x200 == 0 {
+                continue;
+            }
+            match c.method(i, name, desc) {
+                Ok(m) if m.flags & 8 == 0 => {
+                    declarations |= 1 << i;
+                    shadowed |= self.layout[i].types & !(1 << i);
                 }
+                Ok(_) | Err(MissingMethod) => (),
+                Err(e) => return Err(e),
             }
         }
-        Err(MissingMethod)
+        let mut concrete = None;
+        let mut abstract_method = None;
+        for (i, c) in self.classes.iter().enumerate() {
+            if declarations & !shadowed & (1 << i) == 0 {
+                continue;
+            }
+            let method = c.method(i, name, desc)?;
+            if method.flags & 0x400 != 0 {
+                abstract_method = Some(method)
+            } else if concrete.replace(method).is_some() {
+                return Err(Signature);
+            }
+        }
+        concrete.or(abstract_method).ok_or(MissingMethod)
     }
 
     pub fn declared(&self, member: &Member, opcode: u8) -> Result<Method<'a>> {

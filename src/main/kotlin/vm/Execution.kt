@@ -17,12 +17,28 @@ internal class Execution(
         return JvmStackFrame(method.code, method).also { frames.addLast(it) }
     }
 
-    // Push children first so the superclass initializer runs first. Reentrant
-    // requests observe partially initialized fields. Any failure ends the run.
+    // Class initialization is reentrant on the guest thread. Reserve the
+    // superclass chain now, but start each default interface only at its turn.
     fun initialize(type: RuntimeClass): Boolean {
-        val before = frames.size
-        for (c in type.hierarchy) {
-            if (!started.add(c)) break
+        if (type in started) return false
+        val order = ArrayDeque<RuntimeClass>()
+        if (type.file.isInterface) order.add(type)
+        else for (c in type.types) {
+            if (c in started) continue
+            if (c.file.isInterface) {
+                if (c.file.methods.none { !it.isStatic && !it.isAbstract }) continue
+            } else started.add(c)
+            order.add(c)
+        }
+        frames.last().initializers = order
+        return true
+    }
+
+    fun resumeInitialization(f: JvmStackFrame): Boolean {
+        val order = f.initializers ?: return false
+        while (order.isNotEmpty()) {
+            val c = order.removeFirst()
+            if (c.file.isInterface && !started.add(c)) continue
             for (field in c.declared.filter { it.index < 0 }) {
                 val info = c.file.fields.first { it.name == field.name && it.descriptor == field.type.descriptor }
                 val attr = info.attributes.singleOrNull { it.name == "ConstantValue" }
@@ -32,9 +48,13 @@ internal class Execution(
                     statics[field] = Slot.Integer(c.file.constantPool.entry<ConstantPoolEntry.Integer>(index).value)
                 }
             }
-            if (c.file.findMethod("<clinit>", "()V") != null) enter(c.resolve("<clinit>", "()V", true))
+            if (c.file.findMethod("<clinit>", "()V") != null) {
+                enter(c.resolve("<clinit>", "()V", true))
+                return true
+            }
         }
-        return frames.size != before
+        f.initializers = null
+        return false
     }
 
     fun field(f: JvmStackFrame, c: RuntimeClass, op: Op, pc: Int) {
@@ -62,7 +82,7 @@ internal class Execution(
         val static = op.opcode == INVOKESTATIC
         val pool = c.file.constantPool
         val iface = op.opcode == INVOKEINTERFACE ||
-            (static && pool[op.operand] is ConstantPoolEntry.InterfaceMethodRef)
+            ((static || op.opcode == INVOKESPECIAL) && pool[op.operand] is ConstantPoolEntry.InterfaceMethodRef)
         val ref = pool.member(op.operand, if (iface) 11 else 10)
         if (op.opcode == INVOKESPECIAL && ref.className == OBJECT && ref.name == "<init>" && ref.descriptor == "()V") {
             heap.actual(f.popRef())
@@ -76,8 +96,8 @@ internal class Execution(
         val targetClass = if (static) declared else {
             val actual = heap.actual(f.receiver(count))
             require(declared in actual.types) { "Incompatible receiver" }
-            val candidates = if (iface) declared.types.asSequence() else declared.hierarchy
-            require(candidates.any { it.file.findMethod(ref.name, ref.descriptor)?.isStatic == false }) {
+            val source = declared.declaration(ref.name, ref.descriptor)
+            require(source?.file?.findMethod(ref.name, ref.descriptor)?.isStatic == false) {
                 "Missing instance method $ref"
             }
             if (op.opcode == INVOKESPECIAL) declared else actual

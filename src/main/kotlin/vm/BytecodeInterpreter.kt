@@ -35,6 +35,7 @@ class BytecodeInterpreter(
             val current = checkNotNull(f.method)
             val pc = f.pc
             try {
+                if (execution.resumeInitialization(f)) continue
                 check(remaining-- > 0) { "Instruction limit exceeded" }
                 val instruction = current.instructions[pc]
                 val op = instruction.opcode

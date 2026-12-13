@@ -41,7 +41,7 @@ fn openjdk_vectors() {
     fixtures::prepare();
     let vectors = fs::read_to_string("../../build/oracle.txt").expect("Run gradlew oracle first");
     let mut vm = Vm::<128, 8192>::default();
-    assert!(vectors.lines().count() >= 414);
+    assert!(vectors.lines().count() >= 422);
     let inputs = object_inputs();
     let objects = classes(&inputs);
     for line in vectors.lines() {
@@ -171,7 +171,7 @@ fn malformed_array_operands() {
 }
 
 fn object_inputs() -> Vec<Vec<u8>> {
-    "ObjectDemo MathUtils CycleA CycleB Base Plus Times Link Operation NamedOperation"
+    "ObjectDemo MathUtils CycleA CycleB Base Plus Times Link Operation NamedOperation Order First Second DefaultImpl"
         .split_whitespace()
         .map(fixture)
         .collect()
@@ -190,6 +190,10 @@ fn object_lifecycle() {
     let set = classes(&inputs);
     let mut vm = Vm::<16, 128, 64>::default();
     for _ in 0..2 {
+        assert_eq!(
+            vm.run_classes(&set, "defaults", "(I)I", &[3], 1000),
+            Ok(Some(144))
+        );
         assert_eq!(
             vm.run_classes(&set, "once", "()I", &[], 1000),
             Ok(Some(1025))
