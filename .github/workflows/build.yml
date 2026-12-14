@@ -22,6 +22,7 @@ jobs:
       - run: bash gradlew :examples:blink:preview -Papp=Scan
         shell: bash
       - run: bash gradlew :examples:blink:preview -Papp=Wifi
+        shell: bash
       - run: bash gradlew :examples:blink:preview -Papp=Web
         shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=Lcd
@@ -32,6 +33,7 @@ jobs:
       - run: bash gradlew :examples:blink:preview -Papp=Backlight
         shell: bash
       - run: python platforms/esp8266/test_firmware.py
+      - run: python platforms/esp8266/test_ota.py
       - run: cargo build --workspace --locked --release
       - run: cargo doc --workspace --locked --no-deps
       - run: cargo fmt --all --check

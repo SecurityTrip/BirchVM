@@ -82,6 +82,16 @@ tasks.register<Exec>("preview") {
     commandLine("cargo", "run", "--quiet", "--locked", "--", "simulate", myImage.get().asFile)
 }
 
+tasks.register<Exec>("ota") {
+    dependsOn(myPack)
+    workingDir = rootDir
+    val localPython = rootProject.file("build/esp-env/Scripts/python.exe")
+    val python = providers.gradleProperty("python").getOrElse(
+        if (localPython.exists()) localPython.absolutePath else "python")
+    commandLine(python, "platforms/esp8266/ota.py", myImage.get().asFile)
+    providers.gradleProperty("host").orNull?.let { args("--host", it) }
+}
+
 for (task in listOf("firmware", "flash")) {
     tasks.register<Exec>(task) {
         dependsOn(myPack)

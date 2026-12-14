@@ -1,7 +1,8 @@
 # Kotlin on ESP-12E Flash
 
 The Flash build packages one verified BVM1 application with a C interpreter
-and the ESP8266 Arduino core. Each upload replaces the firmware at offset zero.
+and the ESP8266 Arduino core. The flash task installs firmware at offset zero.
+The ota task updates a separate application slot.
 This experimental port targets the [NodeMCU 1.0 ESP-12E configuration](https://docs.platformio.org/en/latest/boards/espressif8266/nodemcuv2.html)
 with 4 MiB Flash and automatic serial reset. The original RAM probe remains
 available separately. Neither target runs the desktop object interpreter.
@@ -197,6 +198,56 @@ To erase the board profile and leave Web offline, use
 Wait for WIFI PROFILE ERASED. This command needs no local password file.
 Deleting wifi.xml only removes the PC copy. Flashing the default RAM build
 ignores any saved record and leaves it in place.
+
+## Kotlin OTA over Wi-Fi
+
+Use the USB-pinned 4 MiB NodeMCU target, working LCD and Windows Wi-Fi
+profile described above. Install the receiver **once over USB**.
+
+```powershell
+.\gradlew.bat flash -Papp=Web -Pport=COM3 -Pwifi=ota
+```
+
+Wait for OTA READY and a successful Gradle build. Keep the board powered.
+Once paired, edit [MyBlink.kt](../../examples/blink/src/main/kotlin/mine/MyBlink.kt)
+and run any of the following from the repository root without a serial port.
+
+```powershell
+.\gradlew.bat ota -Papp=MyBlink
+.\gradlew.bat ota -Papp=Fade
+.\gradlew.bat ota -Papp=Web
+```
+
+MyBlink is the default. Gradle compiles Kotlin, links a BVM1 image and runs
+the simulator before connecting. The last paired IPv4 address is in
+`.birchvm/ota.host`. If DHCP changes it, append `-Phost=192.168.1.42` with
+the board's current address. Use the router's lease list if the active app
+does not display the IP. GET /health shows the active application ID. Web
+controls are available only while a panel application is running. On
+returning to Web use the new PIN on the LCD.
+
+The receiver runs between Kotlin invocations. It needs Wi-Fi at startup,
+even for Blink, and a long cycle may delay an upload. Use the local network
+only. TCP 8267 uses a random per-pairing 32-byte key, fresh challenges
+from both ends and HMAC-SHA256 for board proof, image authentication
+and acknowledgement. Transport is unencrypted. Keep secrets out of
+application images. Protect `.birchvm/ota.key`, any interrupted pairing
+file `.birchvm/ota.pending`, and the board's unencrypted Flash. The LCD
+PIN does not authorize OTA. Repeat USB pairing if the key is lost or
+compromised. Pairing rotates the key and starts the bundled Web app.
+Flashing a non-OTA runtime disables the receiver. The forget command
+above clears the board profile including the pairing key.
+
+Only BVM1 apps up to 4112 bytes are accepted. Embedded network imports 6
+and 7 are unavailable. Runtime updates still use USB. Reserve two 8 KiB
+slots at offsets 0x100000 and 0x102000 in the nodemcuv2 4m1m layout.
+The board skips identical images. It runs one trial invocation before
+writing the inactive slot and checks the signed record after writing.
+Trial hardware effects can be visible. On boot the newest authenticated
+slot runs first, followed on failure by the previous slot and finally
+the bundled Web app. This covers interpreter failures during startup,
+not arbitrary later hardware faults. If the receipt is lost, rerun the
+same Gradle command to check activation.
 
 ## Local web panel
 

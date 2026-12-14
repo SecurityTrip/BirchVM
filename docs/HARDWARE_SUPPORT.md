@@ -145,6 +145,15 @@ LCD. The PC retrieved the expected application ID and a byte-for-byte match
 of panel.html over HTTP. The forget mode was build-tested with a simulated
 installer acknowledgement. The live profile was retained.
 
+## ESP-12E Kotlin OTA, 2026-12-15
+
+After one USB pairing, the [Gradle OTA task](../platforms/esp8266/FLASH.md#kotlin-ota-over-wi-fi)
+installed MyBlink (39 bytes) over Wi-Fi. HTTP health reported
+`f4bf83d92f3d63ec`. The operator confirmed blinking after a power cycle.
+An identical upload returned already active. The next OTA installed
+Web (2096 bytes) and health returned `e1a615014b86e54b`. Power loss during
+a Flash write and fallback from a damaged slot have not been tested on hardware.
+
 ## Other targets
 
 The Rust library cross-compiles for thumbv6m-none-eabi. Physical hardware

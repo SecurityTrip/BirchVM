@@ -13,6 +13,10 @@ Flash runtime repeats one invocation of main per cycle. Preview with
 `gradlew.bat preview` on Windows. See the [Flash guide](platforms/esp8266/FLASH.md)
 before writing a board.
 
+After [one-time OTA pairing](platforms/esp8266/FLASH.md#kotlin-ota-over-wi-fi),
+run `gradlew.bat ota -Papp=MyBlink` to install your edits over the LAN.
+Use `gradlew.bat ota -Papp=Web` to return to the LCD and LED control panel.
+
 ## Write to a character LCD
 
 The [Kotlin LCD SDK](sdk/hardware-api/LCD.md) drives a PCF8574T backpack
