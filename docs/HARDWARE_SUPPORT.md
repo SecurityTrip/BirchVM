@@ -73,6 +73,21 @@ The simulator matched 228 I2C writes for that demonstration and 260 for
 the separate LcdControls program. Only the two-line example was installed
 in this test. The additional controls were tested in simulation.
 
+## ESP-12E Wi-Fi station, 2026-12-14
+
+The [Wi-Fi example](../examples/blink/src/main/kotlin/wifi/WifiDemo.kt)
+ran on a 2.4 GHz WPA2-Personal network with USB provisioning. The host
+verified 284832 firmware bytes. The device reported application
+`46e359a74226c7a2`, a nonzero IPv4 lease and RSSI of -69 dBm across
+multiple cycles. After an initial authentication rejection, the operator
+entered the network settings again and the next attempt succeeded.
+
+Three ICMP requests from the wired PC timed out. The board continued
+reporting the same address over UART. Direct PC reachability, application
+packet delivery and internet access remain unverified. Rerun the
+[USB provisioning command](../platforms/esp8266/FLASH.md#wi-fi-station-with-lcd-on-windows)
+after loss of power.
+
 ## ESP-12E RAM probe, 2026-12-14
 
 The ROM identified ESP8266 on the user's ESP-12E board. Windows x86-64
