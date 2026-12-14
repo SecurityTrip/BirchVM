@@ -1,4 +1,5 @@
 //! BVM1 embedded integer profiles with bounded static calls.
+mod values;
 use crate::{Class, Error::*, Result, class::Reader, decode, heap::Kind};
 
 /// Includes the 12-byte header and CRC trailer.
@@ -77,6 +78,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     let mut count = 1;
     let mut index = 0;
     let mut calls = false;
+    let mut has_values = false;
     let mut n = HEADER;
     let buf = out.get_mut(..HEADER).ok_or(ImageFormat)?;
     buf.copy_from_slice(b"BVM1\x01\x01\0\0\0\0\0\0");
@@ -103,6 +105,10 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
         let mut r = Reader::new(m.code);
         while r.pos < m.code.len() {
             let op = decode::decode(&mut r, 0, |_| {})?;
+            if matches!(op.byte, 0x59 | 0x5c | 0x5f | 0x91 | 0x92) {
+                has_values = true;
+                calls = true;
+            }
             if matches!(op.byte, 0xb2 | 0xb3) {
                 let field = class.member(op.arg, op.byte)?;
                 if field.owner != b"dev/birchvm/hardware/Lcd" || field.desc != b"I" {
@@ -121,6 +127,13 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
             }
             let member = class.member(op.arg, op.byte)?;
             let target = &mut out[start + r.pos - 2..start + r.pos];
+            if member.owner == b"dev/birchvm/runtime/Values" {
+                let id = values::resolve(member.name, member.desc)?;
+                target.copy_from_slice(&(id as u16).to_be_bytes());
+                has_values = true;
+                calls = true;
+                continue;
+            }
             if member.owner == class.name() {
                 if member.name.starts_with(b"<") {
                     return Err(Signature);
@@ -166,7 +179,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     }
     let buf = out.get_mut(..n + table + 4).ok_or(ImageFormat)?;
     if calls {
-        buf[5] = 2;
+        buf[5] = if has_values { 3 } else { 2 };
         buf[6] = count as u8;
         buf.copy_within(HEADER..n, HEADER + table);
         let mut end = 0;
@@ -210,7 +223,7 @@ struct Body<'a> {
 pub struct Image<'a> {
     methods: [Body<'a>; METHODS],
     count: usize,
-    multi: bool,
+    profile: u8,
 }
 
 impl<'a> Image<'a> {
@@ -239,7 +252,7 @@ impl<'a> Image<'a> {
                 };
                 1
             }
-            2 if bytes[7] == 0 && (1..=METHODS).contains(&(bytes[6] as usize)) => {
+            2 | 3 if bytes[7] == 0 && (1..=METHODS).contains(&(bytes[6] as usize)) => {
                 let count = bytes[6] as usize;
                 let start = HEADER + count * ENTRY;
                 let code = bytes.get(start..end).ok_or(ImageFormat)?;
@@ -268,7 +281,7 @@ impl<'a> Image<'a> {
         let image = Self {
             methods,
             count,
-            multi: bytes[5] == 2,
+            profile: bytes[5],
         };
         let mut mask = 0;
         for m in &image.methods[..count] {
@@ -313,9 +326,16 @@ impl<'a> Image<'a> {
                     }
                     0x57 => (1, 0),
                     0x74 => (1, 1),
-                    0xb2 if self.multi && op.arg < LCD_FIELDS.len() => (0, 1),
-                    0xb3 if self.multi && op.arg < LCD_FIELDS.len() => (1, 0),
-                    0xb8 if self.multi && (CALL..CALL + self.count).contains(&op.arg) => {
+                    0x59 if self.profile == 3 => (1, 2),
+                    0x5c if self.profile == 3 => (2, 4),
+                    0x5f if self.profile == 3 => (2, 2),
+                    0x91 | 0x92 if self.profile == 3 => (1, 1),
+                    0xb2 if self.profile >= 2 && op.arg < LCD_FIELDS.len() => (0, 1),
+                    0xb3 if self.profile >= 2 && op.arg < LCD_FIELDS.len() => (1, 0),
+                    0xb8 if self.profile == 3 && (values::BASE..CALL).contains(&op.arg) => {
+                        values::effect(op.arg)?
+                    }
+                    0xb8 if self.profile >= 2 && (CALL..CALL + self.count).contains(&op.arg) => {
                         let target = self.methods[op.arg - CALL];
                         (target.args, target.result)
                     }
@@ -405,6 +425,7 @@ impl<'a> Image<'a> {
         }
         let mut frames = [Frame::default(); FRAMES];
         let mut lcd = [0; LCD_FIELDS.len()];
+        let mut arena = values::Arena::new();
         let mut depth = 0;
         for _ in 0..steps {
             let frame = &mut frames[depth];
@@ -464,6 +485,14 @@ impl<'a> Image<'a> {
                 }
                 0xa7 => r.pos = a,
                 0x57 => sp -= 1,
+                0x59 | 0x5c => {
+                    let n = if op.byte == 0x59 { 1 } else { 2 };
+                    s.copy_within(sp - n..sp, sp);
+                    sp += n;
+                }
+                0x5f => s.swap(sp - 1, sp - 2),
+                0x91 => s[sp - 1] = s[sp - 1] as i8 as i32,
+                0x92 => s[sp - 1] = s[sp - 1] as u16 as i32,
                 0xb2 => {
                     s[sp] = lcd[a];
                     sp += 1;
@@ -486,6 +515,16 @@ impl<'a> Image<'a> {
                     depth += 1;
                     *frames.get_mut(depth).ok_or(FrameLimit)? = child;
                     continue;
+                }
+                0xb8 if a >= values::BASE => {
+                    let (pops, pushes) = values::effect(a)?;
+                    let start = sp - pops as usize;
+                    let result = arena.invoke(a, &s[start..sp])?;
+                    sp = start;
+                    if pushes != 0 {
+                        s[sp] = result;
+                        sp += 1;
+                    }
                 }
                 0xb8 if a == JOIN => {
                     s[sp] = i32::from(platform.join()?);
