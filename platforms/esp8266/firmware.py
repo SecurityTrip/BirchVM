@@ -68,7 +68,7 @@ def network_config():
     return "\n".join(lines)
 
 
-def prepare(path):
+def prepare(path, mode="ram"):
     OUT.mkdir(parents=True, exist_ok=True)
     data = path.read_bytes()
     snapshot = OUT / "app.bvm"
@@ -79,6 +79,11 @@ def prepare(path):
         raise SystemExit("Simulation failed. Flash was not modified.")
     app_id = digest(data)[:16]
     header = f'#define APP_ID "{app_id}"\n'
+    if mode != "ram":
+        if not data[11] & 1:
+            raise SystemExit("Wi-Fi profile options require Wifi.join")
+        if mode == "save":
+            header += "#define BIRCH_AUTOWIFI\n"
     if data[11] & 4:
         if not data[11] & 1:
             raise SystemExit("Panel.read requires Wifi.join")
@@ -99,8 +104,8 @@ def prepare(path):
     return app_id
 
 
-def build(path):
-    app_id = prepare(path)
+def build(path, mode="ram"):
+    app_id = prepare(path, mode)
     env = dict(os.environ, PLATFORMIO_CORE_DIR=str(LOCAL / "pio"))
     venv = ROOT / "build/pio-env/Scripts/python.exe"
     pio = [str(venv), "-m", "platformio"] if venv.exists() else ["pio"]
@@ -140,7 +145,7 @@ def backup(esp, mac):
     print(f"Original firmware preserved in {path}")
 
 
-def install(port, firmware, app_id, wifi=None):
+def install(port, firmware, app_id, wifi=None, mode="ram"):
     import esptool
     try:
         device = esptool.detect_chip(port=port, baud=115200)
@@ -202,16 +207,25 @@ def install(port, firmware, app_id, wifi=None):
             print(log[start:].decode("ascii", "backslashreplace"))
         if banner not in log or b"BIRCHVM OK" not in log or b"BIRCHVM ERROR" in log:
             raise RuntimeError("Flash written but application start could not be confirmed")
+        if mode == "forget":
+            if not sent or b"WIFI PROFILE ERASED\r\n" not in log[start:]:
+                raise SystemExit("Wi-Fi profile removal was not confirmed.")
+            return
         if wifi and (not sent or b"WIFI CONNECTED IP=" not in log[start:]):
             raise SystemExit("Firmware started but Wi-Fi connection was not confirmed.")
+        if mode == "save" and b"WIFI PROFILE SAVED\r\n" not in log[start:]:
+            raise SystemExit("Wi-Fi connected but profile storage was not confirmed.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--port", help="Write and verify firmware, then check boot output")
+    parser.add_argument("--wifi", choices=("ram", "save", "forget"), default="ram")
     options = parser.parse_args()
-    binary, identifier = build(options.image)
+    binary, identifier = build(options.image, options.wifi)
     if options.port:
-        settings = local_wifi() if (OUT / "app.bvm").read_bytes()[11] & 1 else None
-        install(options.port, binary, identifier, settings)
+        settings = None
+        if (OUT / "app.bvm").read_bytes()[11] & 1:
+            settings = b"BF\x00\x00" if options.wifi == "forget" else local_wifi()
+        install(options.port, binary, identifier, settings, options.wifi)

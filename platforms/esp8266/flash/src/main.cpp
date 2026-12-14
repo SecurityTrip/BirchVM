@@ -5,6 +5,7 @@
 #include "application.h"
 
 #ifdef BIRCH_SERIAL_WIFI
+#include "station_profile.h"
 #ifdef BIRCH_PANEL
 #define IMPORT_MASK 2047u
 #else
@@ -13,20 +14,44 @@
 static IPAddress station_ip;
 static bool has_ip;
 static bool provisioned;
+static bool forgotten;
+#ifdef BIRCH_AUTOWIFI
+static StationProfile pending;
+#endif
 
 static bool read_network() {
     Serial.println("WIFI CONFIG " APP_ID);
-    Serial.setTimeout(5000);
+    Serial.setTimeout(2000);
     uint8_t header[4];
-    if (Serial.readBytes(header, sizeof header) != sizeof header ||
-        header[0] != 'B' || header[1] != 'W' || header[2] < 1 || header[2] > 32 ||
-        header[3] < 8 || header[3] > 63) return false;
-    char ssid[33] = {}, key[64] = {};
-    if (Serial.readBytes(ssid, header[2]) != header[2] ||
-        Serial.readBytes(key, header[3]) != header[3]) return false;
+    size_t count = Serial.readBytes(header, sizeof header);
+    StationProfile profile = {};
+    if (count == 4 && !memcmp(header, "BF\0\0", 4)) {
+        forgotten = write_profile(profile);
+        Serial.println(forgotten ? "WIFI PROFILE ERASED" : "WIFI PROFILE ERROR");
+        return false;
+    }
+#ifdef BIRCH_AUTOWIFI
+    if (!count) {
+        profile = read_profile();
+        if (!profile.valid()) return false;
+        Serial.println("WIFI PROFILE RESTORED");
+    } else
+#endif
+    {
+        if (count != 4 || header[0] != 'B' || header[1] != 'W' ||
+            header[2] < 1 || header[2] > 32 || header[3] < 8 || header[3] > 63 ||
+            Serial.readBytes(profile.ssid, header[2]) != header[2] ||
+            Serial.readBytes(profile.key, header[3]) != header[3] ||
+            strlen(profile.ssid) != header[2] || strlen(profile.key) != header[3]) return false;
+#ifdef BIRCH_AUTOWIFI
+        profile.magic = 0x42575031;
+        profile.crc = profile.checksum();
+        pending = profile;
+#endif
+    }
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
-    WiFi.begin(ssid, key);
+    WiFi.begin(profile.ssid, profile.key);
     return true;
 }
 
@@ -37,7 +62,7 @@ static int join_network() {
     if (!provisioned) {
         provisioned = read_network();
         if (!provisioned) {
-            Serial.println("WIFI CONFIG MISSING");
+            if (!forgotten) Serial.println("WIFI CONFIG MISSING");
             return 0;
         }
     } else if (WiFi.status() != WL_CONNECTED) {
@@ -53,6 +78,12 @@ static int join_network() {
         if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
             station_ip = WiFi.localIP();
             has_ip = true;
+#ifdef BIRCH_AUTOWIFI
+            if (pending.valid()) {
+                Serial.println(write_profile(pending) ? "WIFI PROFILE SAVED" : "WIFI PROFILE ERROR");
+                pending = {};
+            }
+#endif
             Serial.printf("WIFI CONNECTED IP=%s RSSI=%d dBm\r\n",
                           station_ip.toString().c_str(), (int)WiFi.RSSI());
             return 1;
@@ -161,7 +192,11 @@ void setup() {
 
 void loop() {
     static bool failed = false;
-    if (failed) {
+    if (failed
+#ifdef BIRCH_SERIAL_WIFI
+        || forgotten
+#endif
+    ) {
         delay(1000);
         return;
     }
@@ -179,11 +214,12 @@ void loop() {
     if (!failed && has_ip) {
         start_panel();
         serving = true;
-    } else {
-        failed = true;
     }
 #endif
     Serial.println(failed ? "BIRCHVM ERROR" : "BIRCHVM OK");
+#ifdef BIRCH_PANEL
+    if (!serving && !failed) delay(5000);
+#endif
     unsigned long elapsed = millis() - start;
     if (elapsed < 100) delay(100 - elapsed);
 }

@@ -115,6 +115,31 @@ class InstallTests(unittest.TestCase):
             firmware.install("test", b"firmware", "abc", b"test")
         self.esp._port.write.assert_not_called()
 
+    def test_autowifi_requires_storage_ack(self):
+        (self.root / "board.txt").write_text("010203040506")
+        frame = firmware.wifi_frame("ap", "test1234")
+        serial = self.esp._port
+        for marker in (b"ERROR", b"RESTORED", b"SAVED"):
+            serial.read.return_value = (
+                b"BIRCHVM FLASH abc\r\nWIFI CONFIG abc\r\nWIFI PROFILE " + marker +
+                b"\r\nWIFI CONNECTED IP=192.0.2.1\r\nBIRCHVM OK\r\n")
+            if marker == b"SAVED":
+                firmware.install("test", b"firmware", "abc", frame, "save")
+            else:
+                with self.assertRaisesRegex(SystemExit, "storage"):
+                    firmware.install("test", b"firmware", "abc", frame, "save")
+
+    def test_forget_requires_erase_ack_without_lease(self):
+        (self.root / "board.txt").write_text("010203040506")
+        serial = self.esp._port
+        banner = b"BIRCHVM FLASH abc\r\nWIFI CONFIG abc\r\n"
+        serial.read.return_value = banner + b"WIFI PROFILE ERASED\r\nBIRCHVM OK\r\n"
+        firmware.install("test", b"firmware", "abc", b"BF\0\0", "forget")
+        serial.write.assert_called_once_with(b"BF\0\0")
+        serial.read.return_value = banner + b"BIRCHVM OK\r\n"
+        with self.assertRaisesRegex(SystemExit, "removal"):
+            firmware.install("test", b"firmware", "abc", b"BF\0\0", "forget")
+
 
 if __name__ == "__main__":
     unittest.main()

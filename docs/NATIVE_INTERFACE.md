@@ -12,7 +12,7 @@ The BVM1 linker recognizes these static methods in dev/birchvm/hardware.
 | 6 | Wifi.connect()V | Join the preconfigured station network |
 | 7 | Udp.send(I)V | Send one byte to the configured IPv4 peer |
 | 8 | I2c.scan()V | Probe 0x08 through 0x77 at 100 kHz and log ACKs on UART |
-| 9 | Wifi.join()I | Receive station settings via USB, return 1 for an IPv4 lease or 0 on timeout |
+| 9 | Wifi.join()I | Join using USB settings or the optional saved profile, return 1 for an IPv4 lease or 0 on failure |
 | 10 | Wifi.ipOctet(I)I | Return address byte 0 through 3 after a successful join |
 | 11 | Panel.read(I)I | Read event (-1), brightness percentage (-2), or LCD character (0 through 31) |
 

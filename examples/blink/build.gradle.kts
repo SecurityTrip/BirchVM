@@ -90,6 +90,7 @@ for (task in listOf("firmware", "flash")) {
         val python = providers.gradleProperty("python").getOrElse(
             if (localPython.exists()) localPython.absolutePath else "python")
         commandLine(python, "platforms/esp8266/firmware.py", myImage.get().asFile)
+        providers.gradleProperty("wifi").orNull?.let { args("--wifi", it) }
         if (task == "flash") {
             val port = providers.gradleProperty("port").orNull
             if (!port.isNullOrBlank()) args("--port", port)

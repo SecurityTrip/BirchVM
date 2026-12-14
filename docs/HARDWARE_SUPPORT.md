@@ -134,6 +134,17 @@ for an API request without a PIN. The operator confirmed brightness control
 and both LCD rows from the browser. Reconnection after router loss remains
 untested.
 
+## ESP-12E standalone Web startup, 2026-12-15
+
+The [save build](../platforms/esp8266/FLASH.md#standalone-wi-fi-startup)
+verified a 323600-byte firmware and confirmed profile readback after DHCP.
+Following an RTS reset with no host UART writes, the device reported
+WIFI PROFILE RESTORED, an IPv4 lease, HTTP READY and BIRCHVM OK.
+After a separate power cycle the operator confirmed a PIN and IP on the
+LCD. The PC retrieved the expected application ID and a byte-for-byte match
+of panel.html over HTTP. The forget mode was build-tested with a simulated
+installer acknowledgement. The live profile was retained.
+
 ## Other targets
 
 The Rust library cross-compiles for thumbv6m-none-eabi. Physical hardware

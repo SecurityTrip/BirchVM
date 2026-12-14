@@ -155,7 +155,7 @@ The prompt asks for the password twice. It saves the SSID and a Windows-protecte
 .birchvm/wifi.xml for the current account. The password is sent in plaintext
 over the physical serial link after the boot banner and configuration request.
 Use trusted hardware only. The board identifier and application ID are
-consistency checks, not cryptographic authentication. The firmware keeps
+consistency checks, not cryptographic authentication. By default the firmware keeps
 the station credentials in RAM and disables SDK configuration writes.
 After power loss rerun the flash command to provision again. Identical
 firmware skips the write. Delete wifi.xml to remove the saved local profile.
@@ -166,6 +166,37 @@ An authentication rejection stops further connection attempts until reset.
 Run wifi.ps1 again to update the profile, then repeat the flash command.
 A DHCP lease alone does not establish internet connectivity.
 The Wi-Fi example opens no network services and sends no application packets.
+
+## Standalone Wi-Fi startup
+
+After setting up the Windows profile, opt in to persistence for Web or Wifi.
+
+```powershell
+.\gradlew.bat flash -Papp=Web -Pport=COM3 -Pwifi=save
+```
+
+The board stores one **unencrypted** SSID and password in the Arduino EEPROM
+sector after obtaining an IPv4 lease. Anyone with Flash access can recover
+them. Keep the board and any subsequent full Flash dumps private. The
+installer expects WIFI PROFILE SAVED after readback. Unchanged records
+skip the sector rewrite. Change networks by running wifi.ps1 and repeating
+the save command. A failed join leaves the previous record intact.
+
+On power-up the board waits two seconds for USB configuration. Without it,
+the save build checks the profile version and CRC, logs WIFI PROFILE RESTORED,
+then joins the network. Web shows a fresh PIN and current IP on the LCD.
+If the router is still booting, Web retries after a connection timeout.
+If power fails during a sector update, repeat the save command over USB.
+
+To erase the board profile and leave Web offline, use
+
+```powershell
+.\gradlew.bat flash -Papp=Web -Pport=COM3 -Pwifi=forget
+```
+
+Wait for WIFI PROFILE ERASED. This command needs no local password file.
+Deleting wifi.xml only removes the PC copy. Flashing the default RAM build
+ignores any saved record and leaves it in place.
 
 ## Local web panel
 
@@ -182,8 +213,8 @@ Open the HTTP address printed after HTTP READY or shown on the second LCD row.
 Enter the six-digit PIN from the first row in the browser. Move the slider
 to set GPIO2 LED brightness or submit two rows of up to 16 printable ASCII
 characters each. Select **PIN и IP** to restore the connection details before
-closing the page. If you lose the PIN or reset the board, repeat the flash
-command to provision Wi-Fi over USB and get a new PIN.
+closing the page. To get a new PIN reset the standalone build or repeat the
+flash command for the default USB build.
 
 Use only a trusted LAN. HTTP sends the PIN and text in cleartext. Keep port 80
 off the public internet. GET /health returns the application ID. POST /api
