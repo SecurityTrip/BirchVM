@@ -1,4 +1,27 @@
-# Stop-the-world mark and sweep
+# Garbage collection
+
+## Embedded BVM1 heap
+
+The ESP8266 runtime and Rust image simulator share the same logical limits.
+There are 32 object handles and 512 32-bit cells for instance fields,
+array elements and UTF-16 code units. Headers, reference tags and call
+frames use separate storage. Handles are stable while objects are live.
+Every invocation starts with an empty heap.
+
+On allocation pressure or an explicit collection the runtime pauses the
+guest. It traces tagged locals and active operands in all frames, including
+suspended callers. A local may retain its last value until overwritten or
+its frame returns. Only reference fields lead to more objects. Repeated
+scans mark reachable objects without recursion. The collector discards
+unmarked objects, compacts live cells and updates their offsets. If the
+request still cannot fit, execution fails. There is no fixed pause guarantee.
+
+The Kotlin [Heap API](../sdk/hardware-api/src/main/java/dev/birchvm/hardware/Heap.java)
+provides `collect()`, `collections()`, `objects()` and `freeCells()`.
+The object count includes unreachable allocations pending collection.
+Read counters before constructing any strings used to display them.
+
+## Desktop class interpreters
 
 Both VMs collect when allocation cannot find a contiguous block, retry
 once and report exhaustion if the request still cannot fit. Guest

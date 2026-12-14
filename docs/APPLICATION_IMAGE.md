@@ -9,9 +9,9 @@ IDs and preserves intra-method code offsets. There is no runtime class loading.
 The [Gradle frontend](../sdk/hardware-api/src/lcdTools/java/GuestMethods.java)
 first collects Kotlin functions across files in the compiled application.
 It resolves overloads by original owner, name and descriptor, then lowers
-Boolean, Byte and Char to integer slots. String, IntArray and ByteArray
-use checked handles. The entry is always method zero. Recursion does
-not duplicate bytecode. General class instances are outside this profile.
+Boolean, Byte and Char to integer slots. Strings, primitive arrays and
+supported class instances use checked handles. The entry is always method
+zero. Recursion does not duplicate bytecode.
 
 The [Kotlin LCD SDK](../sdk/hardware-api/LCD.md) uses a Gradle preprocessing
 step before linking. Its host tool inlines LCD calls and specializes literal
@@ -24,7 +24,7 @@ All multibyte values use big-endian byte order.
 | Bytes | Meaning |
 | --- | --- |
 | 0..3 | ASCII BVM1 |
-| 4, 5 | format version 1, runtime profile 1, 2 or 3 |
+| 4, 5 | format version 1, runtime profile 1 through 4 |
 | 6, 7 | Profile 1 local count and stack capacity, otherwise method count and zero |
 | 8..9 | payload length N, 1 through 4096 |
 | 10 | Import bits for IDs 1 through 8, least significant bit first |
@@ -32,7 +32,7 @@ All multibyte values use big-endian byte order.
 | 12..11+N | profile 1 bytecode or a method directory and bytecode |
 | 12+N..15+N | CRC-32/ISO-HDLC over header and payload |
 
-Profiles 2 and 3 start with 1 to 32 six-byte records followed by concatenated
+Profiles 2 through 4 start with 1 to 32 six-byte records followed by concatenated
 method bodies. Each record contains a 16-bit exclusive end relative to
 the first byte of code, then one byte each for locals, stack capacity,
 argument count and result count (0 or 1). Ends strictly increase and the
@@ -49,7 +49,7 @@ Supported instructions are nop, iconst_m1 through iconst_5, bipush, sipush,
 iload and istore (indexed and compact forms), iinc, iadd, isub, imul, idiv,
 irem, ineg, iand, pop, integer comparisons, goto, invokestatic for guest
 functions or [platform calls](NATIVE_INTERFACE.md), ireturn and return.
-Profiles 2 and 3 also support getstatic and putstatic for five LCD driver fields
+Profiles 2 through 4 also support getstatic and putstatic for five LCD driver fields
 (address, light, control, width, height). These slots reset on each entry.
 The verifier checks branch boundaries, stack depth at control-flow merges,
 definite assignment, import masks, sizes and checksum. CRC detects corruption
@@ -83,8 +83,33 @@ intermediate strings and compiler-generated builders count toward the budget.
 Finishing a builder freezes its contents. Handles remain valid as other
 builders grow. Strings compare by content and arrays by identity.
 
-The arena resets on entry. There is no mid-cycle collection. Invalid handles,
+The arena resets on entry. From 0.3.0, allocation pressure can trigger
+[collection](GARBAGE_COLLECTOR.md#embedded-bvm1-heap) during execution. Invalid handles,
 wrong kinds, negative lengths, invalid indices and exhausted budgets stop
 the invocation. The simulator reports the error before OTA for the path
-it executes. Nullable references, generic arrays and arbitrary standard
-library methods are unsupported.
+it executes. Generic arrays and arbitrary standard library methods are unsupported.
+
+## Profile 4 instances
+
+The Gradle frontend resolves final classes from the Kotlin source set.
+Each must directly extend java.lang.Object and have no static initializer.
+The frontend assigns class numbers 1 through 127. Each class can declare
+up to 16 instance fields. Instance calls use the existing bounded method
+table with the receiver in local zero. Constructors run as guest code
+after a zero-filled allocation. Method entry and field access check the
+receiver's class. Handle zero represents null. Null tests and reference
+identity comparisons lower to integer branches.
+
+| IDs (hex) | Operations in order |
+| --- | --- |
+| 4010 | Allocate instance using (class number << 5) plus field count |
+| 4011–4014 | Read and write scalar fields, read and write reference fields |
+| 4015–4018 | Collect, collection count, allocated object count, free cells |
+| 4019 | Check receiver against class number |
+
+Field operands use (class number << 5) plus the zero-based field index.
+The compiler emits the reference or scalar operation from the declared
+field descriptor. Use Int, Byte, Char, Boolean, String, IntArray, ByteArray
+and references to supported application classes. Inheritance, interface
+dispatch, Kotlin singleton initialization, arbitrary casts, exception
+handling and reflection are outside this embedded profile.

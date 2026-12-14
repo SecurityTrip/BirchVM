@@ -78,7 +78,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     let mut count = 1;
     let mut index = 0;
     let mut calls = false;
-    let mut has_values = false;
+    let mut profile = 2;
     let mut n = HEADER;
     let buf = out.get_mut(..HEADER).ok_or(ImageFormat)?;
     buf.copy_from_slice(b"BVM1\x01\x01\0\0\0\0\0\0");
@@ -106,7 +106,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
         while r.pos < m.code.len() {
             let op = decode::decode(&mut r, 0, |_| {})?;
             if matches!(op.byte, 0x59 | 0x5c | 0x5f | 0x91 | 0x92) {
-                has_values = true;
+                profile = profile.max(3);
                 calls = true;
             }
             if matches!(op.byte, 0xb2 | 0xb3) {
@@ -130,7 +130,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
             if member.owner == b"dev/birchvm/runtime/Values" {
                 let id = values::resolve(member.name, member.desc)?;
                 target.copy_from_slice(&(id as u16).to_be_bytes());
-                has_values = true;
+                profile = profile.max(if id >= values::BASE + 16 { 4 } else { 3 });
                 calls = true;
                 continue;
             }
@@ -179,7 +179,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     }
     let buf = out.get_mut(..n + table + 4).ok_or(ImageFormat)?;
     if calls {
-        buf[5] = if has_values { 3 } else { 2 };
+        buf[5] = profile;
         buf[6] = count as u8;
         buf.copy_within(HEADER..n, HEADER + table);
         let mut end = 0;
@@ -252,7 +252,7 @@ impl<'a> Image<'a> {
                 };
                 1
             }
-            2 | 3 if bytes[7] == 0 && (1..=METHODS).contains(&(bytes[6] as usize)) => {
+            2..=4 if bytes[7] == 0 && (1..=METHODS).contains(&(bytes[6] as usize)) => {
                 let count = bytes[6] as usize;
                 let start = HEADER + count * ENTRY;
                 let code = bytes.get(start..end).ok_or(ImageFormat)?;
@@ -326,13 +326,16 @@ impl<'a> Image<'a> {
                     }
                     0x57 => (1, 0),
                     0x74 => (1, 1),
-                    0x59 if self.profile == 3 => (1, 2),
-                    0x5c if self.profile == 3 => (2, 4),
-                    0x5f if self.profile == 3 => (2, 2),
-                    0x91 | 0x92 if self.profile == 3 => (1, 1),
+                    0x59 if self.profile >= 3 => (1, 2),
+                    0x5c if self.profile >= 3 => (2, 4),
+                    0x5f if self.profile >= 3 => (2, 2),
+                    0x91 | 0x92 if self.profile >= 3 => (1, 1),
                     0xb2 if self.profile >= 2 && op.arg < LCD_FIELDS.len() => (0, 1),
                     0xb3 if self.profile >= 2 && op.arg < LCD_FIELDS.len() => (1, 0),
-                    0xb8 if self.profile == 3 && (values::BASE..CALL).contains(&op.arg) => {
+                    0xb8 if self.profile >= 3 && (values::BASE..CALL).contains(&op.arg) => {
+                        if self.profile < 4 && op.arg >= values::BASE + 16 {
+                            return Err(ImageFormat);
+                        }
                         values::effect(op.arg)?
                     }
                     0xb8 if self.profile >= 2 && (CALL..CALL + self.count).contains(&op.arg) => {
@@ -417,6 +420,8 @@ impl<'a> Image<'a> {
     pub fn execute(&self, platform: &mut impl Platform, steps: usize) -> Result<()> {
         #[derive(Default, Clone, Copy)]
         struct Frame {
+            local_refs: [bool; 16],
+            stack_refs: [bool; 16],
             locals: [i32; 16],
             stack: [i32; 16],
             sp: usize,
@@ -428,12 +433,26 @@ impl<'a> Image<'a> {
         let mut arena = values::Arena::new();
         let mut depth = 0;
         for _ in 0..steps {
-            let frame = &mut frames[depth];
+            let frame = &frames[depth];
             let mut r = Reader {
                 data: self.methods[frame.method].code,
                 pos: frame.pc,
             };
             let op = decode::decode(&mut r, 0, |_| {})?;
+            if op.byte == 0xb8 && (values::BASE..CALL).contains(&op.arg) {
+                let (pops, _) = values::effect(op.arg)?;
+                if arena.needs_gc(op.arg, &frame.stack[frame.sp - pops as usize..frame.sp]) {
+                    arena.collect(frames[..=depth].iter().flat_map(|f| {
+                        f.locals
+                            .iter()
+                            .zip(f.local_refs)
+                            .chain(f.stack.iter().zip(f.stack_refs).take(f.sp))
+                            .filter_map(|(&value, is_ref)| is_ref.then_some(value))
+                    }));
+                }
+            }
+            let frame = &mut frames[depth];
+            let tags = &mut frame.stack_refs;
             let locals = &mut frame.locals;
             let s = &mut frame.stack;
             let mut sp = frame.sp;
@@ -441,6 +460,11 @@ impl<'a> Image<'a> {
             match op.byte {
                 0 => (),
                 2..=8 | 0x10 | 0x11 | 0x15 | 0x1a..=0x1d => {
+                    tags[sp] = match op.byte {
+                        0x15 => frame.local_refs[a],
+                        0x1a..=0x1d => frame.local_refs[(op.byte - 0x1a) as usize],
+                        _ => false,
+                    };
                     s[sp] = match op.byte {
                         2..=8 => i32::from(op.byte) - 3,
                         0x15 => locals[a],
@@ -457,9 +481,11 @@ impl<'a> Image<'a> {
                         (op.byte - 0x3b) as usize
                     };
                     locals[i] = s[sp];
+                    frame.local_refs[i] = tags[sp];
                 }
                 0x60 | 0x64 | 0x68 | 0x6c | 0x70 | 0x7e => {
                     sp -= 1;
+                    tags[sp - 1] = false;
                     s[sp - 1] = crate::engine::binary(op.byte, s[sp - 1], s[sp])?;
                 }
                 0x84 => locals[a] = locals[a].wrapping_add(op.delta),
@@ -487,13 +513,18 @@ impl<'a> Image<'a> {
                 0x57 => sp -= 1,
                 0x59 | 0x5c => {
                     let n = if op.byte == 0x59 { 1 } else { 2 };
+                    tags.copy_within(sp - n..sp, sp);
                     s.copy_within(sp - n..sp, sp);
                     sp += n;
                 }
-                0x5f => s.swap(sp - 1, sp - 2),
+                0x5f => {
+                    tags.swap(sp - 1, sp - 2);
+                    s.swap(sp - 1, sp - 2);
+                }
                 0x91 => s[sp - 1] = s[sp - 1] as i8 as i32,
                 0x92 => s[sp - 1] = s[sp - 1] as u16 as i32,
                 0xb2 => {
+                    tags[sp] = false;
                     s[sp] = lcd[a];
                     sp += 1;
                 }
@@ -509,6 +540,7 @@ impl<'a> Image<'a> {
                         method,
                         ..Frame::default()
                     };
+                    child.local_refs[..argc].copy_from_slice(&tags[sp - argc..sp]);
                     child.locals[..argc].copy_from_slice(&s[sp - argc..sp]);
                     frame.sp = sp - argc;
                     frame.pc = r.pos;
@@ -522,11 +554,13 @@ impl<'a> Image<'a> {
                     let result = arena.invoke(a, &s[start..sp])?;
                     sp = start;
                     if pushes != 0 {
+                        tags[sp] = matches!(a - values::BASE, 0 | 1 | 7..=12 | 16 | 19);
                         s[sp] = result;
                         sp += 1;
                     }
                 }
                 0xb8 if a == JOIN => {
+                    tags[sp] = false;
                     s[sp] = i32::from(platform.join()?);
                     sp += 1;
                 }
@@ -560,9 +594,11 @@ impl<'a> Image<'a> {
                         return Ok(());
                     }
                     let value = s[0];
+                    let is_ref = tags[0];
                     depth -= 1;
                     if op.byte == 0xac {
                         let caller = &mut frames[depth];
+                        caller.stack_refs[caller.sp] = is_ref;
                         caller.stack[caller.sp] = value;
                         caller.sp += 1;
                     }
@@ -580,6 +616,53 @@ impl<'a> Image<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collection_preserves_suspended_operand_and_ignores_integer_alias() {
+        struct Capture([i32; 2], usize);
+        impl Platform for Capture {
+            fn write(&mut self, _: i32, _: i32) -> Result<()> {
+                Err(Platform)
+            }
+            fn sleep(&mut self, _: i32) -> Result<()> {
+                Err(Platform)
+            }
+            fn uart(&mut self, n: i32) -> Result<()> {
+                self.0[self.1] = n;
+                self.1 += 1;
+                Ok(())
+            }
+        }
+        let mut methods = [Body::default(); METHODS];
+        methods[0] = Body {
+            code: &[
+                4, 0xb8, 0x40, 0, 0x57, // discard array handle 1
+                4, 0x3b, // integer 1 in a local must not retain it
+                4, 0xb8, 0x40, 0, 0x59, 3, 0x10, 42, 0xb8, 0x40, 5, // array[0] = 42
+                0xb8, 0x80, 1, // collect in child with array only on caller's stack
+                3, 0xb8, 0x40, 3, 0xb8, 0, 3, 0xb1,
+            ],
+            locals: 1,
+            stack: 4,
+            ..Body::default()
+        };
+        methods[1] = Body {
+            code: &[0xb8, 0x40, 21, 0xb8, 0x40, 23, 0xb8, 0, 3, 0xb1],
+            stack: 1,
+            ..Body::default()
+        };
+        let image = Image {
+            methods,
+            count: 2,
+            profile: 4,
+        };
+        for m in &image.methods[..2] {
+            image.verify(m).unwrap();
+        }
+        let mut capture = Capture([0; 2], 0);
+        image.execute(&mut capture, 100).unwrap();
+        assert_eq!(capture.0, [1, 42]);
+    }
 
     #[test]
     fn validate_directory_and_call_contracts() {

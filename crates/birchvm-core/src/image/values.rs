@@ -1,4 +1,4 @@
-//! Per-invocation values. Handles stay stable when a builder grows.
+//! Per-invocation heap. Stable handles survive compaction and builder growth.
 use crate::{Error::*, Result};
 
 pub(super) const BASE: usize = 0x4000;
@@ -19,6 +19,16 @@ const OPS: &[(&[u8], &[u8])] = &[
     (b"length", b"(I)I"),
     (b"charAt", b"(II)I"),
     (b"equal", b"(II)I"),
+    (b"instance", b"(I)I"),
+    (b"getField", b"(II)I"),
+    (b"putField", b"(III)V"),
+    (b"getRef", b"(II)I"),
+    (b"putRef", b"(III)V"),
+    (b"collect", b"()V"),
+    (b"collections", b"()I"),
+    (b"objects", b"()I"),
+    (b"freeCells", b"()I"),
+    (b"check", b"(II)V"),
 ];
 pub(super) fn resolve(name: &[u8], desc: &[u8]) -> Result<usize> {
     OPS.iter()
@@ -39,10 +49,13 @@ enum Kind {
     Byte,
     Builder,
     Text,
+    Instance(u8),
 }
 #[derive(Clone, Copy, Default)]
 struct Object {
     kind: Kind,
+    handle: i32,
+    refs: u16,
     start: usize,
     len: usize,
 }
@@ -52,6 +65,8 @@ pub(super) struct Arena {
     count: usize,
     data: [i32; 512],
     used: usize,
+    collections: i32,
+    occupied: u32,
 }
 
 impl Arena {
@@ -61,6 +76,8 @@ impl Arena {
             count: 0,
             data: [0; 512],
             used: 0,
+            collections: 0,
+            occupied: 0,
         }
     }
     fn allocate(&mut self, kind: Kind, length: i32) -> Result<i32> {
@@ -68,21 +85,95 @@ impl Arena {
         if self.count == self.objects.len() || len > 512 - self.used {
             return Err(HeapLimit);
         }
+        let bit = self.occupied.trailing_ones();
+        self.occupied |= 1 << bit;
+        let handle = bit as i32 + 1;
+        self.data[self.used..self.used + len].fill(0);
         self.objects[self.count] = Object {
+            handle,
+            refs: 0,
             kind,
             start: self.used,
             len,
         };
         self.used += len;
         self.count += 1;
-        Ok(self.count as i32)
+        Ok(handle)
     }
 
     fn index(&self, handle: i32) -> Result<usize> {
-        if handle <= 0 || handle as usize > self.count {
-            return Err(TypeMismatch);
+        if handle == 0 {
+            return Err(NullPointer);
         }
-        Ok(handle as usize - 1)
+        self.objects[..self.count]
+            .iter()
+            .position(|o| o.handle == handle)
+            .ok_or(TypeMismatch)
+    }
+
+    pub(super) fn needs_gc(&self, id: usize, args: &[i32]) -> bool {
+        let op = id - BASE;
+        if op == 21 {
+            return true;
+        }
+        if matches!(op, 0 | 1 | 7 | 16) && self.count == 32 {
+            return true;
+        }
+        let growth = match op {
+            0 | 1 => args[0] as usize,
+            16 => (args[0] & 31) as usize,
+            8 => 1,
+            9 => 11,
+            10 => 5,
+            11 => self.index(args[1]).map_or(0, |i| self.objects[i].len),
+            _ => 0,
+        };
+        growth > 512 - self.used
+    }
+
+    // Mark transitively without host recursion, then pack cells in allocation order.
+    pub(super) fn collect(&mut self, roots: impl Iterator<Item = i32>) {
+        fn bit(handle: i32) -> u32 {
+            if (1..=32).contains(&handle) {
+                1 << (handle - 1)
+            } else {
+                0
+            }
+        }
+        let mut live = roots.fold(0, |mask, h| mask | bit(h));
+        loop {
+            let previous = live;
+            for obj in &self.objects[..self.count] {
+                if live & bit(obj.handle) == 0 {
+                    continue;
+                }
+                let mut refs = obj.refs;
+                while refs != 0 {
+                    live |= bit(self.data[obj.start + refs.trailing_zeros() as usize]);
+                    refs &= refs - 1;
+                }
+            }
+            if previous == live {
+                break;
+            }
+        }
+        self.occupied &= live;
+        self.used = 0;
+        let mut kept = 0;
+        for i in 0..self.count {
+            let mut obj = self.objects[i];
+            if live & bit(obj.handle) == 0 {
+                continue;
+            }
+            self.data
+                .copy_within(obj.start..obj.start + obj.len, self.used);
+            obj.start = self.used;
+            self.used += obj.len;
+            self.objects[kept] = obj;
+            kept += 1;
+        }
+        self.count = kept;
+        self.collections += 1;
     }
 
     fn push(&mut self, i: usize, ch: i32) -> Result<()> {
@@ -107,12 +198,48 @@ impl Arena {
             0 => return self.allocate(Kind::Int, args[0]),
             1 => return self.allocate(Kind::Byte, args[0]),
             7 => return self.allocate(Kind::Builder, 0),
+            16 => {
+                let layout = args[0];
+                if !(32..4096).contains(&layout) || layout & 31 > 16 {
+                    return Err(ImageFormat);
+                }
+                return self.allocate(Kind::Instance((layout >> 5) as u8), layout & 31);
+            }
+            21 => return Ok(0), // collection runs before the frame pops operands
+            22 => return Ok(self.collections),
+            23 => return Ok(self.count as i32),
+            24 => return Ok(512 - self.used as i32),
+            15 if args.contains(&0) => return Ok(i32::from(args[0] == args[1])),
             _ => (),
         }
         let i = self.index(args[0])?;
         let obj = self.objects[i];
         let value = args.get(1).copied().unwrap_or_default();
         match op {
+            25 if matches!(obj.kind, Kind::Instance(class) if class as i32 == value) => {
+                return Ok(0);
+            }
+            17..=20 => {
+                let field = *args.last().ok_or(ImageFormat)?;
+                let slot = (field & 31) as usize;
+                if !matches!(obj.kind,Kind::Instance(class) if class as i32 == field>>5)
+                    || slot >= obj.len
+                {
+                    return Err(MissingField);
+                }
+                let cell = obj.start + slot;
+                if op == 18 || op == 20 {
+                    if op == 20 && value != 0 {
+                        self.index(value)?;
+                    }
+                    self.objects[i].refs &= !(1 << slot);
+                    if op == 20 {
+                        self.objects[i].refs |= 1 << slot;
+                    }
+                    self.data[cell] = value;
+                }
+                return Ok(self.data[cell]);
+            }
             2 if matches!(obj.kind, Kind::Int | Kind::Byte) => return Ok(obj.len as i32),
             3..=6 | 14 => {
                 let kind = match op {
@@ -197,6 +324,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trace_backwards_through_cycles_and_reuse_holes() {
+        let mut a = Arena::new();
+        let dead = a.invoke(BASE, &[100]).unwrap();
+        let payload = a.invoke(BASE, &[1]).unwrap();
+        a.invoke(BASE + 5, &[payload, 0, 123]).unwrap();
+        let child = a.invoke(BASE + 16, &[34]).unwrap();
+        let root = a.invoke(BASE + 16, &[65]).unwrap();
+        a.invoke(BASE + 20, &[root, child, 64]).unwrap();
+        a.invoke(BASE + 20, &[child, root, 32]).unwrap();
+        a.invoke(BASE + 20, &[child, payload, 33]).unwrap();
+        a.collect([root].into_iter());
+        assert_eq!((a.count, a.used), (3, 4));
+        assert_eq!(a.invoke(BASE + 19, &[root, 64]), Ok(child));
+        assert_eq!(a.invoke(BASE + 3, &[payload, 0]), Ok(123));
+        assert_eq!(a.invoke(BASE, &[508]), Ok(dead));
+        assert!(a.needs_gc(BASE, &[1]));
+        a.collect([dead].into_iter());
+        assert_eq!((a.count, a.used, a.collections), (1, 508, 2));
+        assert_eq!(a.invoke(BASE + 3, &[dead, 0]), Ok(0));
+        assert_eq!(a.invoke(BASE, &[5]), Err(HeapLimit));
+    }
+
+    #[test]
+    fn primitive_field_is_not_a_reference_and_null_breaks_a_link() {
+        let mut a = Arena::new();
+        let root = a.invoke(BASE + 16, &[34]).unwrap();
+        let child = a.invoke(BASE + 16, &[32]).unwrap();
+        a.invoke(BASE + 18, &[root, child, 32]).unwrap();
+        a.invoke(BASE + 20, &[root, child, 33]).unwrap();
+        a.collect([root].into_iter());
+        assert_eq!(a.count, 2);
+        a.invoke(BASE + 20, &[root, 0, 33]).unwrap();
+        a.collect([root].into_iter());
+        assert_eq!(a.count, 1);
+        assert_eq!(a.invoke(BASE + 17, &[root, 32]), Ok(child));
+        assert_eq!(a.invoke(BASE + 19, &[root, 33]), Ok(0));
+        assert_eq!(a.invoke(BASE + 25, &[root, 2]), Err(TypeMismatch));
+        assert_eq!(a.invoke(BASE + 25, &[0, 1]), Err(NullPointer));
+        assert_eq!(a.invoke(BASE + 17, &[root, 34]), Err(MissingField));
+        assert_eq!(a.invoke(BASE + 16, &[49]), Err(ImageFormat));
+    }
+
+    #[test]
     fn array_aliases_bounds_and_sign_extension() {
         let mut a = Arena::new();
         let ints = a.invoke(BASE, &[2]).unwrap();
@@ -209,7 +379,7 @@ mod tests {
         assert_eq!(a.invoke(BASE + 3, &[bytes, 0]), Err(TypeMismatch));
         assert_eq!(a.invoke(BASE + 4, &[bytes, -1]), Err(ArrayBounds));
         assert_eq!(a.invoke(BASE + 5, &[ints, 2, 7]), Err(ArrayBounds));
-        assert_eq!(a.invoke(BASE + 2, &[0]), Err(TypeMismatch));
+        assert_eq!(a.invoke(BASE + 2, &[0]), Err(NullPointer));
         assert_eq!(a.invoke(BASE + 2, &[3]), Err(TypeMismatch));
     }
 
