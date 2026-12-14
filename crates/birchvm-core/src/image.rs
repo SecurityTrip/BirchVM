@@ -1,6 +1,8 @@
 //! BVM1 embedded integer profiles with bounded static calls.
+mod board;
 mod values;
 use crate::{Class, Error::*, Result, class::Reader, decode, heap::Kind};
+pub use board::DeviceOp;
 
 /// Includes the 12-byte header and CRC trailer.
 pub const MAX_IMAGE: usize = MAX_CODE + HEADER + 4;
@@ -22,9 +24,14 @@ const SCAN: usize = 8;
 const JOIN: usize = 9;
 const IP: usize = 10;
 const PANEL: usize = 11;
+const BOARD: usize = 12;
 
 /// Native calls available to the bounded integer profile.
 pub trait Platform {
+    /// Scalar hardware calls. The linker checks the argument count.
+    fn device(&mut self, _op: DeviceOp, _args: &[i32]) -> Result<i32> {
+        Err(Platform)
+    }
     fn write(&mut self, pin: i32, level: i32) -> Result<()>;
     fn sleep(&mut self, ms: i32) -> Result<()>;
     fn uart(&mut self, value: i32) -> Result<()>;
@@ -127,6 +134,12 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
             }
             let member = class.member(op.arg, op.byte)?;
             let target = &mut out[start + r.pos - 2..start + r.pos];
+            if member.owner == b"dev/birchvm/hardware/Board" {
+                let id = board::resolve(member.name, member.desc)?;
+                target.copy_from_slice(&(id as u16).to_be_bytes());
+                out[11] |= 1 << (BOARD - 9);
+                continue;
+            }
             if member.owner == b"dev/birchvm/runtime/Values" {
                 let id = values::resolve(member.name, member.desc)?;
                 target.copy_from_slice(&(id as u16).to_be_bytes());
@@ -231,7 +244,7 @@ impl<'a> Image<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
         if !(17..=MAX_IMAGE).contains(&bytes.len())
             || &bytes[..5] != b"BVM1\x01"
-            || bytes[11] & !7 != 0
+            || bytes[11] & !15 != 0
         {
             return Err(ImageFormat);
         }
@@ -337,6 +350,11 @@ impl<'a> Image<'a> {
                             return Err(ImageFormat);
                         }
                         values::effect(op.arg)?
+                    }
+                    0xb8 if (board::BASE..values::BASE).contains(&op.arg) => {
+                        mask |= 1 << (BOARD - 1);
+                        let (_, pops, pushes) = board::decode(op.arg)?;
+                        (pops, pushes)
                     }
                     0xb8 if self.profile >= 2 && (CALL..CALL + self.count).contains(&op.arg) => {
                         let target = self.methods[op.arg - CALL];
@@ -555,6 +573,17 @@ impl<'a> Image<'a> {
                     sp = start;
                     if pushes != 0 {
                         tags[sp] = matches!(a - values::BASE, 0 | 1 | 7..=12 | 16 | 19);
+                        s[sp] = result;
+                        sp += 1;
+                    }
+                }
+                0xb8 if a >= board::BASE => {
+                    let (operation, pops, pushes) = board::decode(a)?;
+                    let start = sp - pops as usize;
+                    let result = platform.device(operation, &s[start..sp])?;
+                    sp = start;
+                    if pushes != 0 {
+                        tags[sp] = false;
                         s[sp] = result;
                         sp += 1;
                     }
