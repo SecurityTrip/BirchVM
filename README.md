@@ -6,6 +6,13 @@ runtime for embedded applications. The desktop CLI runs compiled methods
 without a JDK. The separate [BVM1 profile](docs/APPLICATION_IMAGE.md) runs a Kotlin
 or Java Blink application in a simulator and on one tested ESP8266 board.
 
+## Write your first blinker
+
+Edit [MyBlink.kt](examples/blink/src/main/kotlin/mine/MyBlink.kt). The ESP8266
+Flash runtime repeats one invocation of main per cycle. Preview with
+`gradlew.bat preview` on Windows. See the [Flash guide](platforms/esp8266/FLASH.md)
+before writing a board.
+
 ## Run Kotlin Blink
 
 ```sh

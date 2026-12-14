@@ -1,5 +1,7 @@
 # ESP8266 RAM probe
 
+For persistent installation see the [Flash guide](FLASH.md).
+
 This experimental LX106 port executes the BVM1 subset from RAM. It uses
 a small freestanding C interpreter for this target. The no_std Rust core
 provides the host linker, verifier and simulator. The object VM and GC do

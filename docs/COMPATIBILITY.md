@@ -12,7 +12,7 @@ fixture exercises the original calculation. No JDK is used by the native CLI.
 | Windows x86-64 | Gradle and Cargo tests, native release CLI |
 | Linux x86-64, macOS ARM64, wasm32-unknown-unknown | Rust core cross-build only |
 | thumbv6m-none-eabi | Rust core release cross-build only |
-| ESP-12E (ESP8266) | BVM1 RAM interpreter, LED blink and UART readback |
+| ESP-12E (ESP8266) | BVM1 RAM and Flash, cold boot, LED blink and UART readback |
 | ESP32-S3, RP2040, RP2350, STM32 | No board port or physical tests |
 
 See [hardware evidence](HARDWARE_SUPPORT.md) for the distinction between the two engines.
@@ -23,7 +23,8 @@ inheritance, virtual calls and interface defaults are supported.
 Built-in exceptions support [ordered handlers and rethrow](BYTECODE.md).
 No reference arrays, custom throwable classes,
 JARs or complete Java/Kotlin libraries. The [BVM1](APPLICATION_IMAGE.md)
-Blink profile provides GPIO2, timers and byte UART through a separate SDK.
+Blink profile provides GPIO2, timers, UART, PWM, I2C and outbound UDP
+through a [separate SDK](NATIVE_INTERFACE.md).
 See [resource limits](MEMORY_MODEL.md). CI is configured and awaits remote execution.
 
 ## Baseline audit (ed087e5)

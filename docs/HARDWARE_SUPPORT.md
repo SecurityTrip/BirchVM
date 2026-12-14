@@ -1,6 +1,42 @@
 # Hardware evidence
 
-## ESP-12E, 2026-12-14
+## ESP-12E Flash and cold start, 2026-12-14
+
+The [MyBlink](../examples/blink/src/main/kotlin/mine/MyBlink.kt) example ran
+from internal firmware storage on one ESP8266EX with 4 MiB SPI Flash.
+The [Gradle upload](../platforms/esp8266/FLASH.md) used COM3 with CH340
+3.7.2022.1, esptool 5.7.0, PlatformIO 6.1.18, espressif8266 4.2.1,
+Arduino 3.1.2 and GCC 10.3.0. The host backed up and verified the original
+4 MiB, wrote 278560 bytes at offset zero and verified the result.
+A subsequent upload skipped writing identical data and verified it again.
+
+The application emitted this UART sequence after reset at 115200 baud.
+
+```text
+BIRCHVM FLASH f4bf83d92f3d63ec
+GPIO2=0
+GPIO2=1
+BIRCHVM OK
+GPIO2=0
+GPIO2=1
+```
+
+The operator disconnected power and observed recurring short LED pulses
+after reconnecting without a host launch. Requested low and high durations
+were 150 and 850 ms. Precise timing was not measured.
+
+| File | SHA-256 |
+| --- | --- |
+| MyBlink.bvm | f4bf83d92f3d63ec84795ef8650718f9f3515879c8617de0d2ea01419f9c1f40 |
+| firmware.bin | 402ea2849955585ef8495bc63a13fba9d844cc704d5853904ddf389e2e35f8b7 |
+
+The separate Hardware fixture exercised PWM, byte UART, I2C, Wi-Fi station
+and outbound UDP in the simulator. The network firmware compiled with dummy
+configuration and was not deployed. Physical bus operations, PWM and packet
+delivery remain untested. The Flash port uses the same integer interpreter
+as the RAM probe. The full Rust VM has not run on this board.
+
+## ESP-12E RAM probe, 2026-12-14
 
 The ROM identified ESP8266 on the user's ESP-12E board. Windows x86-64
 used USB-SERIAL CH340 with driver 3.7.2022.1 and esptool 5.7.0. Versions
@@ -33,7 +69,7 @@ BIRCHVM OK
 | probe-0x00000.bin | 615b47c37f5cf9576503a099fcb684778dc598655f31900fc7fadd8ad00f6840 |
 
 This confirms the BVM1 C port and application on one board. Timing accuracy,
-power-on persistence, other boards and the Rust object runtime on hardware
+other boards and the Rust object runtime on hardware
 remain unverified.
 
 ## Other targets
