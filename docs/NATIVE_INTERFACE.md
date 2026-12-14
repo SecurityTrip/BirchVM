@@ -12,9 +12,13 @@ The BVM1 linker recognizes these static methods in dev/birchvm/hardware.
 | 6 | Wifi.connect()V | Join the preconfigured station network |
 | 7 | Udp.send(I)V | Send one byte to the configured IPv4 peer |
 | 8 | I2c.scan()V | Probe 0x08 through 0x77 at 100 kHz and log ACKs on UART |
+| 9 | Wifi.join()I | Receive station settings via USB, return 1 for an IPv4 lease or 0 on timeout |
+| 10 | Wifi.ipOctet(I)I | Return address byte 0 through 3 after a successful join |
 
 The ESP8266 RAM probe supports IDs 1 through 3. The [Flash build](../platforms/esp8266/FLASH.md)
-implements all eight. Wi-Fi configuration is required only for network applications.
+implements all ten. Use either the USB station profile (9 and 10) or the
+embedded network profile (6 and 7) in one application. The simulator uses
+192.0.2.123 for a successful simulated join.
 The simulator does not touch physical devices or open network sockets.
 
 The no_std Image executor calls an implementation of the Platform trait.

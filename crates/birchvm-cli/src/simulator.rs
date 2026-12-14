@@ -51,6 +51,20 @@ impl Platform for Desktop {
         println!("{} ms WiFi simulated", self.elapsed_ms);
         Ok(())
     }
+    fn join(&mut self) -> Result<bool> {
+        self.connected = true;
+        println!("{} ms WiFi simulated 192.0.2.123", self.elapsed_ms);
+        Ok(true)
+    }
+    fn ip_octet(&mut self, index: i32) -> Result<u8> {
+        if !self.connected {
+            return Err(Error::Platform);
+        }
+        [192, 0, 2, 123]
+            .get(index as usize)
+            .copied()
+            .ok_or(Error::Platform)
+    }
     fn udp(&mut self, byte: i32) -> Result<()> {
         if !self.connected || u8::try_from(byte).is_err() {
             return Err(Error::Platform);

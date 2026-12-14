@@ -14,6 +14,8 @@ const I2C: usize = 5;
 const WIFI: usize = 6;
 const UDP: usize = 7;
 const SCAN: usize = 8;
+const JOIN: usize = 9;
+const IP: usize = 10;
 
 /// Native calls available to the bounded integer profile.
 pub trait Platform {
@@ -30,6 +32,12 @@ pub trait Platform {
         Err(Platform)
     }
     fn wifi(&mut self) -> Result<()> {
+        Err(Platform)
+    }
+    fn join(&mut self) -> Result<bool> {
+        Err(Platform)
+    }
+    fn ip_octet(&mut self, _index: i32) -> Result<u8> {
         Err(Platform)
     }
     fn udp(&mut self, _byte: i32) -> Result<()> {
@@ -86,11 +94,13 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
                 (b"dev/birchvm/hardware/I2c", b"write", b"(II)V") => I2C,
                 (b"dev/birchvm/hardware/I2c", b"scan", b"()V") => SCAN,
                 (b"dev/birchvm/hardware/Wifi", b"connect", b"()V") => WIFI,
+                (b"dev/birchvm/hardware/Wifi", b"join", b"()I") => JOIN,
+                (b"dev/birchvm/hardware/Wifi", b"ipOctet", b"(I)I") => IP,
                 (b"dev/birchvm/hardware/Udp", b"send", b"(I)V") => UDP,
                 _ => return Err(ExternalCall),
             };
             buf[HEADER + r.pos - 2..HEADER + r.pos].copy_from_slice(&(id as u16).to_be_bytes());
-            buf[10] |= 1 << (id - 1);
+            buf[10 + (id - 1) / 8] |= 1 << ((id - 1) % 8);
         }
     }
     let sum = crc(&buf[..n]);
@@ -104,7 +114,7 @@ pub struct Image<'a> {
     code: &'a [u8],
     locals: usize,
     stack: usize,
-    imports: u8,
+    imports: u16,
 }
 
 impl<'a> Image<'a> {
@@ -112,7 +122,7 @@ impl<'a> Image<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
         if !(17..=MAX_IMAGE).contains(&bytes.len())
             || &bytes[..6] != b"BVM1\x01\x01"
-            || bytes[11] != 0
+            || bytes[11] & !3 != 0
             || bytes[6] > 16
             || bytes[7] > 16
         {
@@ -128,7 +138,7 @@ impl<'a> Image<'a> {
             code: &bytes[HEADER..end],
             locals: bytes[6] as usize,
             stack: bytes[7] as usize,
-            imports: bytes[10],
+            imports: u16::from_le_bytes([bytes[10], bytes[11]]),
         };
         image.verify()?;
         Ok(image)
@@ -152,15 +162,15 @@ impl<'a> Image<'a> {
                     0x36 | 0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
                     0x60 | 0x64 | 0x68 | 0x6c | 0x7e => (2, 1),
-                    0xb8 if (GPIO..=SCAN).contains(&op.arg) => {
+                    0xb8 if (GPIO..=IP).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
                         (
                             match op.arg {
                                 GPIO | PWM | I2C => 2,
-                                WIFI | SCAN => 0,
+                                WIFI | SCAN | JOIN => 0,
                                 _ => 1,
                             },
-                            0,
+                            u8::from(matches!(op.arg, JOIN | IP)),
                         )
                     }
                     byte => return Err(UnsupportedOpcode { pc, byte }),
@@ -277,6 +287,11 @@ impl<'a> Image<'a> {
                     }
                 }
                 0xa7 => r.pos = a,
+                0xb8 if a == JOIN => {
+                    s[sp] = i32::from(platform.join()?);
+                    sp += 1;
+                }
+                0xb8 if a == IP => s[sp - 1] = i32::from(platform.ip_octet(s[sp - 1])?),
                 0xb8 if a == WIFI => platform.wifi()?,
                 0xb8 if a == SCAN => platform.scan()?,
                 0xb8 => {

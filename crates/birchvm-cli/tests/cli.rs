@@ -78,7 +78,7 @@ fn hardware_profile() {
     let class = std::fs::read("../../build/fixtures/Hardware.class").unwrap();
     let parsed = birchvm_core::Class::parse(&class).unwrap();
     let mut buffer = [0; birchvm_core::image::MAX_IMAGE];
-    for method in ["main", "invalid", "offline"] {
+    for method in ["main", "invalid", "offline", "station", "invalidIndex"] {
         let path = std::env::temp_dir().join(format!("birch-{}-{method}.bvm", std::process::id()));
         let bytes = birchvm_core::image::link(&parsed, method, &mut buffer).unwrap();
         std::fs::write(&path, bytes).unwrap();
@@ -88,7 +88,24 @@ fn hardware_profile() {
             .output()
             .unwrap();
         std::fs::remove_file(path).unwrap();
-        if method == "main" {
+        if method == "station" {
+            assert!(result.status.success());
+            assert_eq!(bytes[11], 3);
+            assert_eq!(
+                String::from_utf8(result.stdout)
+                    .unwrap()
+                    .lines()
+                    .collect::<Vec<_>>(),
+                [
+                    "0 ms WiFi simulated 192.0.2.123",
+                    "0 ms UART=192",
+                    "0 ms UART=0",
+                    "0 ms UART=2",
+                    "0 ms UART=123",
+                    "Completed at 0 ms"
+                ]
+            );
+        } else if method == "main" {
             assert!(result.status.success());
             assert_eq!(
                 String::from_utf8(result.stdout)

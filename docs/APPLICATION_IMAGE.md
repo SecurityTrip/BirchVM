@@ -20,8 +20,8 @@ All multibyte values use big-endian byte order.
 | 4, 5 | format version 1, runtime profile 1 |
 | 6, 7 | local count, stack capacity (each at most 16) |
 | 8..9 | code length N, 1 through 4096 |
-| 10 | OR of 1 shifted left by each import ID minus one |
-| 11 | reserved, zero |
+| 10 | Import bits for IDs 1 through 8, least significant bit first |
+| 11 | Import bits for IDs 9 and 10, remaining six bits zero |
 | 12..11+N | linked Java bytecode |
 | 12+N..15+N | CRC-32/ISO-HDLC over header and code |
 
