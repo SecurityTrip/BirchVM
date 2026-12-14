@@ -5,7 +5,11 @@
 #include "application.h"
 
 #ifdef BIRCH_SERIAL_WIFI
+#ifdef BIRCH_PANEL
+#define IMPORT_MASK 2047u
+#else
 #define IMPORT_MASK 1023u
+#endif
 static IPAddress station_ip;
 static bool has_ip;
 static bool provisioned;
@@ -141,6 +145,9 @@ static int native_call(unsigned id, int first, int second) {
     }
 }
 
+#ifdef BIRCH_PANEL
+#include "panel.h"
+#endif
 #include "../../bvm1.h"
 
 void setup() {
@@ -159,7 +166,23 @@ void loop() {
         return;
     }
     unsigned long start = millis();
+#ifdef BIRCH_PANEL
+    static bool serving = false;
+    if (serving) {
+        service_panel();
+        return;
+    }
+    panel_pin = String(secureRandom(100000, 1000000));
+#endif
     failed = !run();
+#ifdef BIRCH_PANEL
+    if (!failed && has_ip) {
+        start_panel();
+        serving = true;
+    } else {
+        failed = true;
+    }
+#endif
     Serial.println(failed ? "BIRCHVM ERROR" : "BIRCHVM OK");
     unsigned long elapsed = millis() - start;
     if (elapsed < 100) delay(100 - elapsed);

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BirchVM · ESP8266</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 18px;max-width:570px;background:#0d1919;color:#effaf1;font:16px/1.5 system-ui,sans-serif}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:28px}
+strong{display:flex;align-items:center;font-size:21px;gap:10px}
+small,p,label{color:#acbfb9;font-size:14px}
+section{padding:24px;margin:16px 0;background:#172b2b;border:1px solid #2e4441;border-radius:20px}
+h1,h2{font-size:21px;margin:0}
+button,input{font:inherit;border:0;border-radius:10px;padding:12px;min-width:0}
+button{color:#11201a;background:#c1fa78;font-weight:650;cursor:pointer;flex:1}
+button:disabled{opacity:.6}
+.secondary{background:#304743;color:inherit}
+input{width:100%;margin:8px 0 16px;background:#091918;color:inherit}
+input[type=range]{accent-color:#c1fa78;padding:0;margin:24px 0;height:32px}
+#pin{font:26px monospace;text-align:center;letter-spacing:.3em}
+#unlock{width:100%}
+output{color:#c1fa78;font-size:26px;font-weight:bold}
+#screen{padding:14px;background:#061614;border-radius:12px;margin:20px 0}
+#screen input{background:#cee998;color:#213514;font:bold clamp(18px,5vw,25px) monospace;letter-spacing:.12em;border-radius:0;margin:0;padding:6px 10px}
+#screen input:invalid{color:#a62218}
+#message{position:sticky;bottom:12px;text-align:center;background:#243938;border-radius:10px;padding:10px}
+#message:empty{display:none}
+</style>
+<header><strong><svg width="26" height="32" viewBox="0 0 26 32" fill="#c1fa78" aria-hidden="true"><path d="M4 1h10v5H8v3h6v9H9v3h5v10H4v-5h4v-3H4V14h5v-3H4zM16 15Q15 4 26 4Q26 15 16 15"/></svg>BirchVM</strong><small id="signal">ESP8266</small></header>
+<section id="login">
+<h1>Подключение к плате</h1>
+<p>Введите шестизначный PIN с дисплея. Используйте только доверенную сеть. Соединение по HTTP открытое.</p>
+<form id="auth">
+<input id="pin" aria-label="PIN" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="••••••" required>
+<button id="unlock">Подключиться</button>
+</form>
+</section>
+<main hidden id="controls">
+<section>
+<div class="row"><h2>Светодиод</h2><output id="percent"></output></div>
+<input type="range" id="level" aria-label="Яркость" min="0" max="100">
+<div class="row"><button class="secondary" id="off">Выключить</button><button id="on">Включить</button></div>
+</section>
+<section>
+<div class="row"><h2>Дисплей</h2><small>LCD 16 × 2</small></div>
+<form id="display">
+<div id="screen">
+<input id="first" aria-label="Первая строка" placeholder="BirchVM" maxlength="16" pattern="[ -~]*" spellcheck="false">
+<input id="second" aria-label="Вторая строка" placeholder="Hello!" maxlength="16" pattern="[ -~]*" spellcheck="false">
+</div>
+<p>До 16 символов в строке. Латиница, цифры и знаки ASCII. Пустые строки очистят экран.</p>
+<div class="row"><button class="secondary" type="button" id="info">PIN и IP</button><button>Вывести</button></div>
+</form>
+</section>
+</main>
+<div role="status" id="message"></div>
+<script>
+const el = id => document.getElementById(id);
+const level = el('level');
+let pin = '';
+function preview() { el('percent').textContent = level.value + '%'; }
+async function send(body) {
+  const inputs = document.querySelectorAll('input,button');
+  inputs.forEach(i => i.disabled = true);
+  el('message').textContent = 'Отправка…';
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 6000);
+  try {
+    const response = await fetch('/api', {method:'POST', headers:{'X-Birch-Pin':pin}, body, signal:abort.signal});
+    if (response.status === 403 || response.status === 429) {
+      pin = '';
+      el('login').hidden = false;
+      el('controls').hidden = true;
+      throw Error(response.status === 403 ? 'Проверьте PIN и повторите через 2 секунды.' : 'Подождите 2 секунды.');
+    }
+    if (!response.ok) throw Error('Плата отклонила команду. Проверьте дисплей и подключение.');
+    const [value, rssi, rows] = (await response.text()).split('\n');
+    level.value = value;
+    preview();
+    if (body === 'state' || body === 'info') {
+      el('first').value = rows.slice(0,16).trimEnd();
+      el('second').value = rows.slice(16).trimEnd();
+    }
+    el('signal').textContent = 'ESP8266 · ' + rssi + ' dBm';
+    el('login').hidden = true;
+    el('controls').hidden = false;
+    el('message').textContent = body === 'info' ? 'PIN и IP на дисплее' : 'Плата подтвердила команду';
+  } catch (e) {
+    el('message').textContent = e.name === 'Error' ? e.message : 'Нет ответа от платы. Проверьте Wi-Fi.';
+  } finally {
+    clearTimeout(timer);
+    inputs.forEach(i => i.disabled = false);
+  }
+}
+el('auth').onsubmit = e => { e.preventDefault(); pin = el('pin').value; el('pin').value = ''; send('state'); };
+level.oninput = preview;
+level.onchange = () => send('led:' + level.value);
+el('off').onclick = () => send('led:0');
+el('on').onclick = () => send('led:100');
+el('info').onclick = () => send('info');
+el('display').onsubmit = e => {
+  e.preventDefault();
+  send('lcd:' + el('first').value.padEnd(16) + el('second').value.padEnd(16));
+};
+</script>
+</html>

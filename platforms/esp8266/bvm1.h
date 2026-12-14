@@ -90,7 +90,16 @@ static int run(void) {
             if (pc + 2 > len) return 0;
             unsigned id = bvm_be16(code + pc);
             pc += 2;
-            if (id < 1 || id > 10 || !(imports & (1u << (id - 1)))) return 0;
+            if (id < 1 || id > 11 || !(imports & (1u << (id - 1)))) return 0;
+#ifdef BIRCH_PANEL
+            if (id == 11) {
+                if (!sp) return 0;
+                int value = panel_read(stack[sp-1]);
+                if (value < 0) return 0;
+                stack[sp-1] = value;
+                continue;
+            }
+#endif
 #ifdef BIRCH_SERIAL_WIFI
             if (id == 9) {
                 if (sp >= image[7]) return 0;

@@ -83,8 +83,8 @@ multiple cycles. After an initial authentication rejection, the operator
 entered the network settings again and the next attempt succeeded.
 
 Three ICMP requests from the wired PC timed out. The board continued
-reporting the same address over UART. Direct PC reachability, application
-packet delivery and internet access remain unverified. Rerun the
+reporting the same address over UART. The later web panel test confirmed
+direct HTTP access from the PC. Internet access remains unverified. Rerun the
 [USB provisioning command](../platforms/esp8266/FLASH.md#wi-fi-station-with-lcd-on-windows)
 after loss of power.
 
@@ -123,6 +123,16 @@ BIRCHVM OK
 This confirms the BVM1 C port and application on one board. Timing accuracy,
 other boards and the Rust object runtime on hardware
 remain unverified.
+
+## ESP-12E web panel, 2026-12-15
+
+Verified the [Web example](../platforms/esp8266/FLASH.md#local-web-panel)
+on the ESP-12E with a PCF8574T LCD at 0x27. After USB provisioning the
+station reported -67 dBm. The Ethernet PC retrieved the exact HTML bytes
+over HTTP, matched the application ID at /health and received HTTP 403
+for an API request without a PIN. The operator confirmed brightness control
+and both LCD rows from the browser. Reconnection after router loss remains
+untested.
 
 ## Other targets
 

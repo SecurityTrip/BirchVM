@@ -79,6 +79,15 @@ def prepare(path):
         raise SystemExit("Simulation failed. Flash was not modified.")
     app_id = digest(data)[:16]
     header = f'#define APP_ID "{app_id}"\n'
+    if data[11] & 4:
+        if not data[11] & 1:
+            raise SystemExit("Panel.read requires Wifi.join")
+        header += "#define BIRCH_PANEL\n"
+        page = (HERE / "panel.html").read_bytes()
+        (OUT / "page.h").write_text(
+            "static const unsigned char page[] PROGMEM={" + ",".join(map(str, page)) + ",0};\n",
+            encoding="ascii",
+        )
     if data[11] & 3:
         if data[10] & 0x60:
             raise SystemExit("Do not mix USB Wi-Fi and embedded network settings.")

@@ -167,6 +167,31 @@ Run wifi.ps1 again to update the profile, then repeat the flash command.
 A DHCP lease alone does not establish internet connectivity.
 The Wi-Fi example opens no network services and sends no application packets.
 
+## Local web panel
+
+Use the LCD wiring and Windows station profile above. The
+[Web handler](../../examples/blink/src/main/kotlin/web/Web.kt) runs at boot
+and on each accepted LED or display change.
+
+```powershell
+.\gradlew.bat preview -Papp=Web
+.\gradlew.bat flash -Papp=Web -Pport=COM3
+```
+
+Open the HTTP address printed after HTTP READY or shown on the second LCD row.
+Enter the six-digit PIN from the first row in the browser. Move the slider
+to set GPIO2 LED brightness or submit two rows of up to 16 printable ASCII
+characters each. Select **PIN и IP** to restore the connection details before
+closing the page. If you lose the PIN or reset the board, repeat the flash
+command to provision Wi-Fi over USB and get a new PIN.
+
+Use only a trusted LAN. HTTP sends the PIN and text in cleartext. Keep port 80
+off the public internet. GET /health returns the application ID. POST /api
+requires the X-Birch-Pin header and a text/plain body containing state,
+led:0 through led:100, info, or lcd: followed by two space-padded 16-byte rows.
+The response contains brightness, RSSI and the concatenated user rows separated
+by newlines. While connection details are displayed, the rows field is empty.
+
 ## Optional peripherals
 
 Use the [Java bindings](../../sdk/hardware-api/src/main/java/dev/birchvm/hardware)
