@@ -10,7 +10,7 @@ static uint32_t bvm_crc32(const uint8_t *p, unsigned n) {
 static unsigned bvm_be16(const uint8_t *p) { return ((unsigned)p[0] << 8) | p[1]; }
 static int run(void) {
     unsigned end = sizeof(image) - 4;
-    if (sizeof(image) < 17 || sizeof(image) > 1040 || bvm_be16(image) != 0x4256 ||
+    if (sizeof(image) < 17 || sizeof(image) > 4112 || bvm_be16(image) != 0x4256 ||
         bvm_be16(image + 2) != 0x4d31 || bvm_be16(image + 4) != 0x0101 ||
         image[6] > 16 || image[7] > 16 || image[11] || image[10] > IMPORT_MASK ||
         bvm_be16(image + 8) != end - 12 ||
@@ -26,7 +26,19 @@ static int run(void) {
         int start = pc, op = code[pc++];
         if (op == 0) continue;
         if (op == 0xb1) return 1;
-        if ((op >= 2 && op <= 8) || op == 0x10 || op == 0x11 || (op >= 0x1a && op <= 0x1d)) {
+        if (op == 0x15 || op == 0x36) {
+            if (pc >= len) return 0;
+            unsigned i = code[pc++];
+            if (i >= image[6]) return 0;
+            if (op == 0x15) {
+                if (sp >= image[7] || !(init & (1u << i))) return 0;
+                stack[sp++] = locals[i];
+            } else {
+                if (!sp) return 0;
+                locals[i] = stack[--sp];
+                init |= 1u << i;
+            }
+        } else if ((op >= 2 && op <= 8) || op == 0x10 || op == 0x11 || (op >= 0x1a && op <= 0x1d)) {
             if (sp >= image[7]) return 0;
             if (op <= 8) stack[sp++] = op - 3;
             else if (op == 0x10) {
@@ -51,6 +63,12 @@ static int run(void) {
             unsigned i = code[pc++];
             if (i >= image[6] || !(init & (1u << i))) return 0;
             locals[i] = (uint32_t)locals[i] + (int8_t)code[pc++];
+        } else if (op == 0x6c || op == 0x7e) {
+            if (sp < 2) return 0;
+            int32_t b = stack[--sp], a = stack[sp - 1];
+            if (op == 0x7e) stack[sp - 1] = a & b;
+            else if (!b) return 0;
+            else stack[sp - 1] = a == INT32_MIN && b == -1 ? a : a / b;
         } else if (op == 0x60 || op == 0x64 || op == 0x68) {
             if (sp < 2) return 0;
             uint32_t b = stack[--sp], a = stack[sp - 1];

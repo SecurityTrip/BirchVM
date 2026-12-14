@@ -3,8 +3,9 @@
 use crate::{Class, Error::*, Result, class::Reader, decode, heap::Kind};
 
 /// Includes the 12-byte header and CRC trailer.
-pub const MAX_IMAGE: usize = 1040;
+pub const MAX_IMAGE: usize = MAX_CODE + HEADER + 4;
 const HEADER: usize = 12;
+const MAX_CODE: usize = 4096;
 const GPIO: usize = 1;
 const SLEEP: usize = 2;
 const UART: usize = 3;
@@ -59,7 +60,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     if m.flags & 8 == 0
         || !m.handlers.is_empty()
         || m.returns != Kind::Void
-        || m.code.len() > 1024
+        || m.code.len() > MAX_CODE
         || m.stack > 16
         || m.locals > 16
     {
@@ -135,8 +136,8 @@ impl<'a> Image<'a> {
 
     fn verify(&self) -> Result<()> {
         decode::validate(self.code, &[])?;
-        let mut depth = [u8::MAX; 1024];
-        let mut assigned = [0u16; 1024];
+        let mut depth = [u8::MAX; MAX_CODE];
+        let mut assigned = [0u16; MAX_CODE];
         depth[0] = 0;
         let mut mask = 0;
         loop {
@@ -147,10 +148,10 @@ impl<'a> Image<'a> {
                 let op = decode::decode(&mut r, 0, |_| {})?;
                 let (pops, pushes) = match op.byte {
                     0 | 0x84 | 0xa7 | 0xb1 => (0, 0),
-                    2..=8 | 0x10 | 0x11 | 0x1a..=0x1d => (0, 1),
-                    0x3b..=0x3e | 0x99..=0x9e => (1, 0),
+                    2..=8 | 0x10 | 0x11 | 0x15 | 0x1a..=0x1d => (0, 1),
+                    0x36 | 0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
-                    0x60 | 0x64 | 0x68 => (2, 1),
+                    0x60 | 0x64 | 0x68 | 0x6c | 0x7e => (2, 1),
                     0xb8 if (GPIO..=SCAN).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
                         (
@@ -171,14 +172,14 @@ impl<'a> Image<'a> {
                 let index = match op.byte {
                     0x1a..=0x1d => Some(usize::from(op.byte - 0x1a)),
                     0x3b..=0x3e => Some(usize::from(op.byte - 0x3b)),
-                    0x84 => Some(op.arg),
+                    0x15 | 0x36 | 0x84 => Some(op.arg),
                     _ => None,
                 };
                 if let Some(i) = index {
                     if i >= self.locals {
                         return Err(Local);
                     }
-                    if (0x3b..=0x3e).contains(&op.byte) {
+                    if op.byte == 0x36 || (0x3b..=0x3e).contains(&op.byte) {
                         init |= 1 << i
                     } else if init & (1 << i) == 0 {
                         return Err(Local);
@@ -232,19 +233,25 @@ impl<'a> Image<'a> {
             let a = op.arg;
             match op.byte {
                 0 => (),
-                2..=8 | 0x10 | 0x11 | 0x1a..=0x1d => {
+                2..=8 | 0x10 | 0x11 | 0x15 | 0x1a..=0x1d => {
                     s[sp] = match op.byte {
                         2..=8 => i32::from(op.byte) - 3,
+                        0x15 => locals[a],
                         0x1a..=0x1d => locals[(op.byte - 0x1a) as usize],
                         _ => a as i32,
                     };
                     sp += 1;
                 }
-                0x3b..=0x3e => {
+                0x36 | 0x3b..=0x3e => {
                     sp -= 1;
-                    locals[(op.byte - 0x3b) as usize] = s[sp];
+                    let i = if op.byte == 0x36 {
+                        a
+                    } else {
+                        (op.byte - 0x3b) as usize
+                    };
+                    locals[i] = s[sp];
                 }
-                0x60 | 0x64 | 0x68 => {
+                0x60 | 0x64 | 0x68 | 0x6c | 0x7e => {
                     sp -= 1;
                     s[sp - 1] = crate::engine::binary(op.byte, s[sp - 1], s[sp])?;
                 }

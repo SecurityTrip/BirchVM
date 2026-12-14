@@ -6,6 +6,12 @@ method name and descriptor. It replaces invokestatic pool indices with import
 IDs and preserves code offsets. There is no runtime class loading in this
 profile. The richer object interpreter still takes class files.
 
+The [Kotlin LCD SDK](../sdk/hardware-api/LCD.md) uses a Gradle preprocessing
+step before linking. Its host tool inlines LCD calls and specializes literal
+strings. The device executes the resulting integer code and I2C operations.
+Earlier firmware may reject code above 1024 bytes or newer instructions.
+Rebuild the interpreter with the application when updating.
+
 All multibyte values use big-endian byte order.
 
 | Bytes | Meaning |
@@ -13,14 +19,15 @@ All multibyte values use big-endian byte order.
 | 0..3 | ASCII BVM1 |
 | 4, 5 | format version 1, runtime profile 1 |
 | 6, 7 | local count, stack capacity (each at most 16) |
-| 8..9 | code length N, 1 through 1024 |
+| 8..9 | code length N, 1 through 4096 |
 | 10 | OR of 1 shifted left by each import ID minus one |
 | 11 | reserved, zero |
 | 12..11+N | linked Java bytecode |
 | 12+N..15+N | CRC-32/ISO-HDLC over header and code |
 
 Supported instructions are nop, iconst_m1 through iconst_5, bipush, sipush,
-iload_0..3, istore_0..3, iinc, iadd, isub, imul, integer comparisons, goto,
+iload and istore (indexed and compact forms), iinc, iadd, isub, imul, idiv,
+iand, integer comparisons, goto,
 invokestatic for the [platform calls](NATIVE_INTERFACE.md) and return.
 The verifier checks branch boundaries, stack depth at control-flow merges,
 definite assignment, import masks, sizes and checksum. CRC detects corruption
