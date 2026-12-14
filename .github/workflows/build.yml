@@ -31,6 +31,8 @@ jobs:
         shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=Calls
         shell: bash
+      - run: bash gradlew :examples:blink:myPack -Papp=Values
+        shell: bash
       - run: python tests/check_lcd.py
       - run: bash gradlew :examples:blink:preview -Papp=Backlight
         shell: bash

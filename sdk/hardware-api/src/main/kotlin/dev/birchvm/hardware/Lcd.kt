@@ -81,7 +81,7 @@ object Lcd {
     /** Write one character ROM code or custom glyph index. */
     @JvmStatic fun write(code: Int) = send(code, 1)
 
-    /** BVM1 links literal ASCII strings as a sequence of write calls. */
+    /** Print a literal or runtime string. Use printable ASCII for the LCD ROM. */
     @JvmStatic fun print(text: String) {
         for (c in text) write(c.code)
     }

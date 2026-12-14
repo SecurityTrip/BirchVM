@@ -63,6 +63,14 @@ def main():
         raise SystemExit("Nested function results did not reach both LCD rows")
     print("Verified recursive results and shared LCD state")
 
+    controls = expected[:42]
+    send(110, 9, b"Sum(3) = 42")
+    send(110, 8, [0xC0])
+    send(110, 9, b"Byte[1] = -7")
+    if events_for("Values") != controls:
+        raise SystemExit("Array results and dynamic strings did not reach both LCD rows")
+    print("Verified IntArray, signed ByteArray and dynamic LCD strings")
+
 
 if __name__ == "__main__":
     main()

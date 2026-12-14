@@ -44,8 +44,8 @@ final class GuestMethods {
         Integer known = ids.get(symbol);
         if (known != null) return known;
         if (methods.size() == 32) throw new IllegalArgumentException("BVM1 method limit (32)");
-        if (symbol.name.startsWith("<") || !symbol.desc.matches("\\([IZ]*\\)[IZV]"))
-            throw new IllegalArgumentException("Expected Int/Boolean parameters and Int/Boolean/Unit result: " + symbol);
+        if (symbol.name.startsWith("<") || !slots(symbol.desc).matches("\\(I*\\)[IV]"))
+            throw new IllegalArgumentException("Unsupported embedded signature: " + symbol);
         var method = owner(symbol.owner).methods.stream()
             .filter(m -> m.name.equals(symbol.name) && m.desc.equals(symbol.desc)
                 && (m.access & ACC_STATIC) != 0)
@@ -62,21 +62,28 @@ final class GuestMethods {
         for (int i = 0; i < methods.size(); ++i) {
             for (var op : methods.get(i).instructions) {
                 if (!(op instanceof MethodInsnNode call) || call.getOpcode() != INVOKESTATIC
-                        || call.owner.startsWith("dev/birchvm/hardware/")) continue;
+                        || call.owner.startsWith("dev/birchvm/hardware/")
+                        || call.owner.equals("kotlin/jvm/internal/Intrinsics")
+                        || call.owner.equals("java/lang/String")) continue;
                 int id = include(new Symbol(call.owner, call.name, call.desc));
                 call.owner = entry;
                 call.name = name(id);
-                call.desc = call.desc.replace('Z', 'I');
+                call.desc = slots(call.desc);
                 call.itf = false;
             }
         }
         for (int i = 0; i < methods.size(); ++i) {
             var method = methods.get(i);
             method.name = name(i);
-            method.desc = method.desc.replace('Z', 'I');
+            method.desc = slots(method.desc);
         }
         return methods;
     }
 
     private static String name(int id) { return id == 0 ? "main" : "guest$" + id; }
+
+    private static String slots(String desc) {
+        return desc.replace("Ljava/lang/String;", "I").replace("[B", "I").replace("[I", "I")
+            .replace('Z', 'I').replace('C', 'I').replace('B', 'I');
+    }
 }

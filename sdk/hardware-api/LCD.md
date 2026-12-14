@@ -36,6 +36,7 @@ Run these commands from the repository root. Flash replaces the installed exampl
 | `init(address, columns, rows)` | Initialize 4-bit mode, turn on the backlight and display, clear and home. Call first in main. |
 | `setCursor(column, row)` | Zero-based position. Out-of-bounds requests are ignored. |
 | `print("text")` | Direct printable ASCII literal, up to 80 characters per call. |
+| `print("Result: $result")` | String template or variable on the 0.2.0 runtime. |
 | `print(number)` | Signed decimal Int, including loop variables. |
 | `write(code)` | Send the low byte to display memory or glyph memory. |
 | `clear()`, `home()` | Clear the screen or move to the origin and reset scrolling. |
@@ -57,11 +58,12 @@ cursor positions for new lines. Text is not clipped or wrapped by the SDK.
 
 The [host linker](src/lcdTools/java/LcdLinker.java) uses ASM on JDK 21 to
 inline the driver's static Kotlin methods into their callers.
-When only main uses the display, five integer fields occupy locals 11 to 15.
-When helpers use it, five shared slots preserve driver state across calls.
-String literals are lowered to character writes with a shared loop per literal.
-The firmware runs the resulting BVM1 bytecode with no string heap. Dynamic
-strings, interpolation and automatic Cyrillic encoding are unsupported.
+Simple main-only calls use locals 11 through 15 for five driver fields.
+Helpers and dynamic output use five shared slots instead.
+Direct string literals are lowered to character writes with a shared loop
+per literal. [Dynamic strings](../../docs/APPLICATION_IMAGE.md#profile-3-values)
+use the per-invocation arena. Use printable ASCII for predictable LCD output.
+The driver does not translate Unicode into the display's character ROM.
 The 4096-byte code limit and 16 locals still apply after inlining. The
 10-second sleep budget includes the 110 ms initialization sequence.
 After main returns the Flash runtime runs it again, including initialization.
@@ -72,5 +74,6 @@ Reproduce the byte-by-byte trace checks with the unmodified examples.
 .\gradlew.bat myPack -Papp=Lcd
 .\gradlew.bat myPack -Papp=LcdControls
 .\gradlew.bat myPack -Papp=Calls
+.\gradlew.bat myPack -Papp=Values
 python tests/check_lcd.py
 ```

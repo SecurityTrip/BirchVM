@@ -51,8 +51,13 @@ public final class LcdLinker {
         Files.createDirectories(target.getParent());
         boolean shared = false;
         for (var m : methods) {
-            if (m != methods.getFirst())
-                for (var op : m.instructions) shared |= lcdCall(op);
+            for (var op : m.instructions) {
+                if (!lcdCall(op)) continue;
+                var call = (MethodInsnNode)op;
+                if (m != methods.getFirst() || (stringPrint(call) && !(op.getPrevious() instanceof LdcInsnNode))) {
+                    shared = true;
+                }
+            }
         }
         var writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         writer.visit(V1_8, ACC_PUBLIC | ACC_SUPER, entry, null, "java/lang/Object", null);
@@ -60,11 +65,11 @@ public final class LcdLinker {
         for (var m : methods) {
             boolean specialize = false;
             for (var op : m.instructions) specialize |= lcdCall(op);
+            var out = new ValueLowering(writer.visitMethod(m.access, m.name, m.desc, null, null));
             if (!specialize) {
-                m.accept(writer);
+                m.accept(out);
                 continue;
             }
-            var out = writer.visitMethod(m.access, m.name, m.desc, null, null);
             out.visitCode();
             if (!shared) {
                 for (int i = FIELD_BASE; i < 16; ++i) {
@@ -78,6 +83,29 @@ public final class LcdLinker {
         }
         writer.visitEnd();
         Files.write(target, writer.toByteArray());
+    }
+
+    private static boolean stringPrint(MethodInsnNode call) {
+        return call.name.equals("print") && call.desc.equals("(Ljava/lang/String;)V");
+    }
+
+    private void printValue(int base) {
+        Label loop = new Label(), done = new Label();
+        out.visitVarInsn(ISTORE, base);
+        out.visitInsn(ICONST_0);
+        out.visitVarInsn(ISTORE, base + 1);
+        out.visitLabel(loop);
+        out.visitVarInsn(ILOAD, base + 1);
+        out.visitVarInsn(ILOAD, base);
+        out.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "length", "()I", false);
+        out.visitJumpInsn(IF_ICMPGE, done);
+        out.visitVarInsn(ILOAD, base);
+        out.visitVarInsn(ILOAD, base + 1);
+        out.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "charAt", "(I)C", false);
+        emit(method(driver, "write", "(I)V"), base + 2, false);
+        out.visitIincInsn(base + 1, 1);
+        out.visitJumpInsn(GOTO, loop);
+        out.visitLabel(done);
     }
 
     // One temporary index and one copy of the Kotlin write routine per literal.
@@ -115,7 +143,7 @@ public final class LcdLinker {
             Type[] args = Type.getArgumentTypes(m.desc);
             for (int i = args.length - 1; i >= 0; --i) {
                 if (args[i].getSort() != Type.INT && args[i].getSort() != Type.BOOLEAN)
-                    throw new IllegalArgumentException("Lcd.print requires a direct string literal");
+                    throw new IllegalArgumentException("Unsupported LCD driver argument in " + m.name);
                 out.visitVarInsn(ISTORE, base + i);
             }
         }
@@ -123,25 +151,15 @@ public final class LcdLinker {
         for (var op : m.instructions) if (op instanceof LabelNode l) labels.put(l, new LabelNode());
         Label end = new Label();
         for (var op = m.instructions.getFirst(); op != null; op = op.getNext()) {
-            if (op instanceof LdcInsnNode number && number.cst instanceof Integer value) {
-                // BVM1 has signed 16-bit immediates and no constant pool.
-                out.visitIntInsn(SIPUSH, value >> 16);
-                for (int shift : new int[]{8, 0}) {
-                    out.visitIntInsn(SIPUSH, 256);
-                    out.visitInsn(IMUL);
-                    out.visitIntInsn(SIPUSH, (value >>> shift) & 255);
-                    out.visitInsn(IADD);
-                }
-            } else if (op instanceof LdcInsnNode literal && literal.cst instanceof String text) {
-                var call = op.getNext();
-                if (!lcdCall(call) || !((MethodInsnNode)call).name.equals("print")
-                    || !((MethodInsnNode)call).desc.equals("(Ljava/lang/String;)V"))
-                    throw new IllegalArgumentException("Only direct Lcd.print literals are supported");
+            if (op instanceof LdcInsnNode literal && literal.cst instanceof String text
+                    && lcdCall(op.getNext()) && stringPrint((MethodInsnNode)op.getNext())) {
                 print(text, next);
-                op = call;
+                op = op.getNext();
             } else if (lcdCall(op)) {
                 var call = (MethodInsnNode)op;
-                emit(method(driver, call.name, call.desc), next, false);
+                if (stringPrint(call))
+                    printValue(next);
+                else emit(method(driver, call.name, call.desc), next, false);
             } else if (!entry && op instanceof FieldInsnNode field && field.owner.equals(LCD)) {
                 int slot = FIELDS.indexOf(field.name);
                 if (slot < 0 || !field.desc.equals("I") ||
