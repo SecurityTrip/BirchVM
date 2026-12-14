@@ -9,6 +9,9 @@ struct StationProfile {
     char ssid[33];
     char key[64];
     uint8_t reserved[3];
+#ifdef BIRCH_OTA
+    uint8_t ota_key[32];
+#endif
     uint32_t crc;
 
     uint32_t checksum() const {

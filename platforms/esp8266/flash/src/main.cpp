@@ -7,7 +7,7 @@
 #ifdef BIRCH_SERIAL_WIFI
 #include "station_profile.h"
 #ifdef BIRCH_PANEL
-#define IMPORT_MASK 2047u
+#define IMPORT_MASK (2047u & ~0x60u)
 #else
 #define IMPORT_MASK 1023u
 #endif
@@ -17,6 +17,12 @@ static bool provisioned;
 static bool forgotten;
 #ifdef BIRCH_AUTOWIFI
 static StationProfile pending;
+#endif
+#ifdef BIRCH_OTA
+static uint8_t ota_key[32];
+static constexpr char config_type = 'O';
+#else
+static constexpr char config_type = 'W';
 #endif
 
 static bool read_network() {
@@ -38,17 +44,23 @@ static bool read_network() {
     } else
 #endif
     {
-        if (count != 4 || header[0] != 'B' || header[1] != 'W' ||
+        if (count != 4 || header[0] != 'B' || header[1] != config_type ||
             header[2] < 1 || header[2] > 32 || header[3] < 8 || header[3] > 63 ||
             Serial.readBytes(profile.ssid, header[2]) != header[2] ||
             Serial.readBytes(profile.key, header[3]) != header[3] ||
             strlen(profile.ssid) != header[2] || strlen(profile.key) != header[3]) return false;
 #ifdef BIRCH_AUTOWIFI
+#ifdef BIRCH_OTA
+        if (Serial.readBytes(profile.ota_key, 32) != 32) return false;
+#endif
         profile.magic = 0x42575031;
         profile.crc = profile.checksum();
         pending = profile;
 #endif
     }
+#ifdef BIRCH_OTA
+    memcpy(ota_key, profile.ota_key, sizeof ota_key);
+#endif
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
     WiFi.begin(profile.ssid, profile.key);
@@ -177,9 +189,14 @@ static int native_call(unsigned id, int first, int second) {
 }
 
 #ifdef BIRCH_PANEL
+static bool panel_active = true;
+static String active_id = APP_ID;
 #include "panel.h"
 #endif
 #include "../../bvm1.h"
+#ifdef BIRCH_OTA
+#include "ota.h"
+#endif
 
 void setup() {
     Serial.begin(115200);
@@ -191,6 +208,9 @@ void setup() {
 }
 
 void loop() {
+#ifdef BIRCH_OTA
+    ota_loop();
+#else
     static bool failed = false;
     if (failed
 #ifdef BIRCH_SERIAL_WIFI
@@ -222,4 +242,5 @@ void loop() {
 #endif
     unsigned long elapsed = millis() - start;
     if (elapsed < 100) delay(100 - elapsed);
+#endif
 }

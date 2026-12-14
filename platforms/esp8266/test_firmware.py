@@ -140,6 +140,26 @@ class InstallTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "removal"):
             firmware.install("test", b"firmware", "abc", b"BF\0\0", "forget")
 
+    def test_pairing_rotates_key_only_after_confirmed_startup(self):
+        (self.root / "board.txt").write_text("010203040506")
+        key = self.root / "ota.key"
+        key.write_bytes(b"old")
+        serial = self.esp._port
+        banner = (b"BIRCHVM FLASH abc\r\nWIFI CONFIG abc\r\nWIFI PROFILE SAVED\r\n"
+                  b"WIFI CONNECTED IP=192.0.2.1 RSSI=-60 dBm\r\n")
+        frame = firmware.wifi_frame("ap", "test1234")
+        with patch.object(firmware, "local_wifi", return_value=frame):
+            serial.read.return_value = banner + b"BIRCHVM OK\r\n"
+            with self.assertRaisesRegex(SystemExit, "OTA service"):
+                firmware.provision_ota("test", b"firmware", "abc")
+            self.assertEqual(key.read_bytes(), b"old")
+            serial.read.return_value = banner + b"OTA READY\r\nBIRCHVM OK\r\n"
+            firmware.provision_ota("test", b"firmware", "abc")
+        self.assertEqual(key.stat().st_size, 32)
+        serial.write.assert_called_with(b"BO" + frame[2:] + key.read_bytes())
+        self.assertNotIn(key.read_bytes(), (self.root / "boot.log").read_bytes())
+        self.assertEqual((self.root / "ota.host").read_text(), "192.0.2.1")
+
 
 if __name__ == "__main__":
     unittest.main()

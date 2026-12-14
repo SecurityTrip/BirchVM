@@ -82,8 +82,12 @@ def prepare(path, mode="ram"):
     if mode != "ram":
         if not data[11] & 1:
             raise SystemExit("Wi-Fi profile options require Wifi.join")
-        if mode == "save":
+        if mode in ("save", "ota"):
             header += "#define BIRCH_AUTOWIFI\n"
+        if mode == "ota":
+            if not data[11] & 4:
+                raise SystemExit("Install the OTA runtime with -Papp=Web")
+            header += "#define BIRCH_OTA\n"
     if data[11] & 4:
         if not data[11] & 1:
             raise SystemExit("Panel.read requires Wifi.join")
@@ -213,18 +217,35 @@ def install(port, firmware, app_id, wifi=None, mode="ram"):
             return
         if wifi and (not sent or b"WIFI CONNECTED IP=" not in log[start:]):
             raise SystemExit("Firmware started but Wi-Fi connection was not confirmed.")
-        if mode == "save" and b"WIFI PROFILE SAVED\r\n" not in log[start:]:
+        if mode in ("save", "ota") and b"WIFI PROFILE SAVED\r\n" not in log[start:]:
             raise SystemExit("Wi-Fi connected but profile storage was not confirmed.")
+        if mode == "ota":
+            if b"OTA READY\r\n" not in log[start:]:
+                raise SystemExit("OTA service did not start")
+            address = log[start:].split(b"WIFI CONNECTED IP=")[1].split()[0].decode("ascii")
+            return str(ipaddress.IPv4Address(address))
+
+
+def provision_ota(port, binary, identifier):
+    frame = local_wifi()
+    key = os.urandom(32)
+    pending = LOCAL / "ota.pending"
+    pending.write_bytes(key)
+    host = install(port, binary, identifier, b"BO" + frame[2:] + key, "ota")
+    pending.replace(LOCAL / "ota.key")
+    (LOCAL / "ota.host").write_text(host, encoding="ascii")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--port", help="Write and verify firmware, then check boot output")
-    parser.add_argument("--wifi", choices=("ram", "save", "forget"), default="ram")
+    parser.add_argument("--wifi", choices=("ram", "save", "forget", "ota"), default="ram")
     options = parser.parse_args()
     binary, identifier = build(options.image, options.wifi)
-    if options.port:
+    if options.port and options.wifi == "ota":
+        provision_ota(options.port, binary, identifier)
+    elif options.port:
         settings = None
         if (OUT / "app.bvm").read_bytes()[11] & 1:
             settings = b"BF\x00\x00" if options.wifi == "forget" else local_wifi()

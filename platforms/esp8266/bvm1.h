@@ -8,11 +8,11 @@ static uint32_t bvm_crc32(const uint8_t *p, unsigned n) {
     return ~c;
 }
 static unsigned bvm_be16(const uint8_t *p) { return ((unsigned)p[0] << 8) | p[1]; }
-static int run(void) {
-    unsigned end = sizeof(image) - 4;
-    if (sizeof(image) < 17) return 0;
+static int execute_image(const uint8_t *image, unsigned size) {
+    if (size < 17 || size > 4112) return 0;
+    unsigned end = size - 4;
     unsigned imports = image[10] | ((unsigned)image[11] << 8);
-    if (sizeof(image) > 4112 || bvm_be16(image) != 0x4256 ||
+    if (bvm_be16(image) != 0x4256 ||
         bvm_be16(image + 2) != 0x4d31 || bvm_be16(image + 4) != 0x0101 ||
         image[6] > 16 || image[7] > 16 || (imports & ~IMPORT_MASK) ||
         bvm_be16(image + 8) != end - 12 ||
@@ -126,3 +126,6 @@ static int run(void) {
     }
     return 0;
 }
+#ifndef BIRCH_OTA
+static int run(void) { return execute_image(image, sizeof image); }
+#endif

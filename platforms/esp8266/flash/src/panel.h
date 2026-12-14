@@ -42,6 +42,7 @@ static int dispatch(const String &command) {
 }
 
 static void api() {
+    if (!panel_active) return server.send(409, "text/plain", "Web inactive");
     static uint32_t last_failure;
     static bool limited;
     server.sendHeader("Cache-Control", "no-store");
@@ -62,11 +63,12 @@ static void api() {
 static void start_panel() {
     server.collectHeaders("X-Birch-Pin");
     server.on("/", HTTP_GET, [] {
+        if (!panel_active) return server.send(200, "text/plain", "BirchVM " + active_id + " - Web inactive");
         server.sendHeader("X-Frame-Options", "DENY");
         server.sendHeader("Cache-Control", "no-store");
         server.send_P(200, PSTR("text/html; charset=utf-8"), reinterpret_cast<PGM_P>(page));
     });
-    server.on("/health", HTTP_GET, [] { server.send(200, "text/plain", "BirchVM " APP_ID); });
+    server.on("/health", HTTP_GET, [] { server.send(200, "text/plain", "BirchVM " + active_id); });
     server.on("/api", HTTP_POST, api);
     server.begin();
     Serial.printf("HTTP READY http://%s/\r\n", station_ip.toString().c_str());
@@ -78,7 +80,7 @@ static void service_panel() {
             delay(5000);
             return;
         }
-        if (!rows.length() && dispatch("info") != 200) Serial.println("LCD ERROR");
+        if (panel_active && !rows.length() && dispatch("info") != 200) Serial.println("LCD ERROR");
     }
     server.handleClient();
     delay(2);
