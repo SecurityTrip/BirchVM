@@ -31,3 +31,34 @@ tasks.register<Exec>("simulate") {
     workingDir = rootDir
     commandLine("cargo", "run", "--quiet", "--locked", "--", "simulate", image.get().asFile)
 }
+
+val myImage = layout.buildDirectory.file("MyBlink.bvm")
+val myPack = tasks.register<Exec>("myPack") {
+    dependsOn("classes")
+    workingDir = rootDir
+    commandLine("cargo", "run", "--quiet", "--locked", "--", "build",
+        layout.buildDirectory.file("classes/kotlin/main/mine/MyBlinkKt.class").get().asFile,
+        "--method", "main", "--output", myImage.get().asFile)
+}
+
+tasks.register<Exec>("preview") {
+    dependsOn(myPack)
+    workingDir = rootDir
+    commandLine("cargo", "run", "--quiet", "--locked", "--", "simulate", myImage.get().asFile)
+}
+
+for (task in listOf("firmware", "flash")) {
+    tasks.register<Exec>(task) {
+        dependsOn(myPack)
+        workingDir = rootDir
+        val localPython = rootProject.file("build/esp-env/Scripts/python.exe")
+        val python = providers.gradleProperty("python").getOrElse(
+            if (localPython.exists()) localPython.absolutePath else "python")
+        commandLine(python, "platforms/esp8266/firmware.py", myImage.get().asFile)
+        if (task == "flash") {
+            val port = providers.gradleProperty("port").orNull
+            if (!port.isNullOrBlank()) args("--port", port)
+            doFirst { require(!port.isNullOrBlank()) { "Specify -Pport=COM3 for Flash upload" } }
+        }
+    }
+}
