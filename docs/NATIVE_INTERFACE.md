@@ -11,9 +11,10 @@ The BVM1 linker recognizes these static methods in dev/birchvm/hardware.
 | 5 | I2c.write(II)V | 7-bit address 8 through 119, one byte, SDA 4 and SCL 5 |
 | 6 | Wifi.connect()V | Join the preconfigured station network |
 | 7 | Udp.send(I)V | Send one byte to the configured IPv4 peer |
+| 8 | I2c.scan()V | Probe 0x08 through 0x77 at 100 kHz and log ACKs on UART |
 
 The ESP8266 RAM probe supports IDs 1 through 3. The [Flash build](../platforms/esp8266/FLASH.md)
-implements all seven. Wi-Fi configuration is required only for network applications.
+implements all eight. Wi-Fi configuration is required only for network applications.
 The simulator does not touch physical devices or open network sockets.
 
 The no_std Image executor calls an implementation of the Platform trait.

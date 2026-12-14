@@ -4,8 +4,40 @@
 #include <WiFiUdp.h>
 #include "application.h"
 
-#define IMPORT_MASK 127
+#define IMPORT_MASK 255
 static void service_vm() { yield(); }
+
+static void start_bus() {
+    static bool started = false;
+    if (!started) {
+        Wire.begin(4, 5);
+        Wire.setClock(100000);
+        started = true;
+    }
+}
+
+static int scan_bus() {
+    start_bus();
+    if (!digitalRead(4) || !digitalRead(5)) {
+        Serial.println("I2C bus not idle. Check SDA and SCL.");
+        return 0;
+    }
+    unsigned found = 0;
+    for (unsigned address = 8; address <= 119; ++address) {
+        Wire.beginTransmission((uint8_t)address);
+        uint8_t status = Wire.endTransmission();
+        if (status == 0) {
+            Serial.printf("I2C ACK 0x%02X\r\n", address);
+            ++found;
+        } else if (status != 2) {
+            Serial.printf("I2C error %u at 0x%02X\r\n", (unsigned)status, address);
+            return 0;
+        }
+        yield();
+    }
+    Serial.printf("I2C devices=%u\r\n", found);
+    return 1;
+}
 
 static int native_call(unsigned id, int first, int second) {
     switch (id) {
@@ -27,15 +59,13 @@ static int native_call(unsigned id, int first, int second) {
         return 1;
     case 5: {
         if (first < 8 || first > 119 || (unsigned)second > 255) return 0;
-        static bool started = false;
-        if (!started) {
-            Wire.begin(4, 5);
-            started = true;
-        }
+        start_bus();
         Wire.beginTransmission((uint8_t)first);
         Wire.write((uint8_t)second);
         return Wire.endTransmission() == 0;
     }
+    case 8:
+        return scan_bus();
 #ifdef BIRCH_NETWORK
     case 6:
         if (WiFi.status() == WL_CONNECTED) return 1;

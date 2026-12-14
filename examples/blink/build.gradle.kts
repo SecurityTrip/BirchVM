@@ -41,7 +41,8 @@ val selectedApp = providers.gradleProperty("app").getOrElse("MyBlink")
 val entryClass = when (selectedApp) {
     "MyBlink" -> "mine/MyBlinkKt.class"
     "Fade" -> "fade/FadeKt.class"
-    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink or Fade.")
+    "Scan" -> "scan/ScanKt.class"
+    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Fade or Scan.")
 }
 val myImage = layout.buildDirectory.file("$selectedApp.bvm")
 val myPack = tasks.register<Exec>("myPack") {

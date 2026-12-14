@@ -12,6 +12,7 @@ const PWM: usize = 4;
 const I2C: usize = 5;
 const WIFI: usize = 6;
 const UDP: usize = 7;
+const SCAN: usize = 8;
 
 /// Native calls available to the bounded integer profile.
 pub trait Platform {
@@ -22,6 +23,9 @@ pub trait Platform {
         Err(Platform)
     }
     fn i2c(&mut self, _address: i32, _byte: i32) -> Result<()> {
+        Err(Platform)
+    }
+    fn scan(&mut self) -> Result<()> {
         Err(Platform)
     }
     fn wifi(&mut self) -> Result<()> {
@@ -79,6 +83,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
                 (b"dev/birchvm/hardware/Uart", b"write", b"(I)V") => UART,
                 (b"dev/birchvm/hardware/Pwm", b"write", b"(II)V") => PWM,
                 (b"dev/birchvm/hardware/I2c", b"write", b"(II)V") => I2C,
+                (b"dev/birchvm/hardware/I2c", b"scan", b"()V") => SCAN,
                 (b"dev/birchvm/hardware/Wifi", b"connect", b"()V") => WIFI,
                 (b"dev/birchvm/hardware/Udp", b"send", b"(I)V") => UDP,
                 _ => return Err(ExternalCall),
@@ -146,12 +151,12 @@ impl<'a> Image<'a> {
                     0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
                     0x60 | 0x64 | 0x68 => (2, 1),
-                    0xb8 if (GPIO..=UDP).contains(&op.arg) => {
+                    0xb8 if (GPIO..=SCAN).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
                         (
                             match op.arg {
                                 GPIO | PWM | I2C => 2,
-                                WIFI => 0,
+                                WIFI | SCAN => 0,
                                 _ => 1,
                             },
                             0,
@@ -266,6 +271,7 @@ impl<'a> Image<'a> {
                 }
                 0xa7 => r.pos = a,
                 0xb8 if a == WIFI => platform.wifi()?,
+                0xb8 if a == SCAN => platform.scan()?,
                 0xb8 => {
                     sp -= 1;
                     match a {

@@ -70,8 +70,8 @@ static int run(void) {
             if (pc + 2 > len) return 0;
             unsigned id = bvm_be16(code + pc);
             pc += 2;
-            if (id < 1 || id > 7 || !(image[10] & (1u << (id - 1)))) return 0;
-            int args = (id == 1 || id == 4 || id == 5) ? 2 : (id == 6 ? 0 : 1);
+            if (id < 1 || id > 8 || !(image[10] & (1u << (id - 1)))) return 0;
+            int args = (id == 1 || id == 4 || id == 5) ? 2 : (id == 6 || id == 8 ? 0 : 1);
             if (sp < args) return 0;
             sp -= args;
             int32_t first = args ? stack[sp] : 0;

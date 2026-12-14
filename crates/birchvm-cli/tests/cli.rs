@@ -98,6 +98,7 @@ fn hardware_profile() {
                 [
                     "0 ms PWM2=128",
                     "0 ms UART=65",
+                    "0 ms I2C scan simulated (no physical bus)",
                     "0 ms I2C[60]=42",
                     "0 ms WiFi simulated",
                     "0 ms UDP=7",

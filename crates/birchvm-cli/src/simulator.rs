@@ -39,6 +39,13 @@ impl Platform for Desktop {
         println!("{} ms I2C[{address}]={byte}", self.elapsed_ms);
         Ok(())
     }
+    fn scan(&mut self) -> Result<()> {
+        println!(
+            "{} ms I2C scan simulated (no physical bus)",
+            self.elapsed_ms
+        );
+        Ok(())
+    }
     fn wifi(&mut self) -> Result<()> {
         self.connected = true;
         println!("{} ms WiFi simulated", self.elapsed_ms);

@@ -91,6 +91,25 @@ and pauses in the dark for 450 ms. The nominal cycle lasts 3000 ms.
 The app selection applies to one command. To return to MyBlink, run
 ` .\gradlew.bat flash -Pport=COM3 `. Only the selected image goes into Flash.
 
+## Check an I2C address
+
+Use [Scan.kt](../../examples/blink/src/main/kotlin/scan/Scan.kt) with a single
+compatible peripheral. Disconnect power before wiring. Connect SDA to GPIO4
+(D2 on NodeMCU), SCL to GPIO5 (D1) and use a common ground. Keep both lines
+at 3.3 V on the ESP side. A backpack pulling up to 5 V needs a bidirectional
+I2C level shifter. See [Espressif GPIO limits](https://docs.espressif.com/projects/esp-faq/en/latest/esp-faq-en-master.pdf#page=268).
+
+```powershell
+.\gradlew.bat flash -Papp=Scan -Pport=COM3
+```
+
+The scanner sends only address phases and STOP, with no data bytes.
+It prints each responding address as `I2C ACK 0xNN` and the count every
+two seconds plus scan time. A count of zero means no acknowledgements.
+`BIRCHVM OK` confirms program completion even on an empty bus. An ACK
+alone does not identify a device or confirm that an LCD can display text.
+Preview reports a simulated scan without inventing detected addresses.
+
 ## Optional peripherals
 
 Use the [Java bindings](../../sdk/hardware-api/src/main/java/dev/birchvm/hardware)
