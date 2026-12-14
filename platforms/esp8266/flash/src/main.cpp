@@ -3,13 +3,14 @@
 #include <ESP8266WiFi.h>
 #include <WiFiUdp.h>
 #include "application.h"
+#define BIRCH_BOARD
 
 #ifdef BIRCH_SERIAL_WIFI
 #include "station_profile.h"
 #ifdef BIRCH_PANEL
-#define IMPORT_MASK (2047u & ~0x60u)
+#define IMPORT_MASK (4095u & ~0x60u)
 #else
-#define IMPORT_MASK 1023u
+#define IMPORT_MASK (1023u | 0x800u)
 #endif
 static IPAddress station_ip;
 static bool has_ip;
@@ -106,7 +107,7 @@ static int join_network() {
     return 0;
 }
 #else
-#define IMPORT_MASK 255u
+#define IMPORT_MASK (255u | 0x800u)
 #endif
 static void service_vm() { yield(); }
 
@@ -142,23 +143,24 @@ static int scan_bus() {
     return 1;
 }
 
+#include "devices.h"
+
 static int native_call(unsigned id, int first, int second) {
     switch (id) {
     case 1:
-        if (first != 2 || (unsigned)second > 1) return 0;
-        pinMode(2, OUTPUT);
-        digitalWrite(2, second);
+        if (!guest_pin(first) || (unsigned)second > 1) return 0;
+        pinMode(first, OUTPUT);
+        digitalWrite(first, second);
         delayMicroseconds(100);
-        Serial.printf("GPIO2=%d\r\n", digitalRead(2));
-        return digitalRead(2) == second;
+        return digitalRead(first) == second;
     case 2:
         delay(first);
         return 1;
     case 3:
         return (unsigned)first <= 255 && Serial.write((uint8_t)first) == 1;
     case 4:
-        if (first != 2 || (unsigned)second > 255) return 0;
-        analogWrite(2, second);
+        if (!guest_pin(first) || (unsigned)second > 255) return 0;
+        analogWrite(first, second);
         return 1;
     case 5: {
         if (first < 8 || first > 119 || (unsigned)second > 255) return 0;

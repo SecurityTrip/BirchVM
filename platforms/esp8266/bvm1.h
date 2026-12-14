@@ -9,7 +9,7 @@ static uint32_t bvm_crc32(const uint8_t *p, unsigned n) {
     return ~c;
 }
 static unsigned bvm_be16(const uint8_t *p) { return ((unsigned)p[0] << 8) | p[1]; }
-static int execute_image(const uint8_t *image, unsigned size) {
+static int execute_guest(const uint8_t *image, unsigned size) {
     if (size < 17 || size > 4112) return 0;
     unsigned end = size - 4;
     unsigned imports = image[10] | ((unsigned)image[11] << 8);
@@ -242,6 +242,13 @@ static int execute_image(const uint8_t *image, unsigned size) {
                 if (!value_call(&arena, action, stack, f->stack_refs, &f->sp, m->stack)) return 0;
                 continue;
             }
+#ifdef BIRCH_BOARD
+            if (id >= 0x3000 && id < 0x4000) {
+                if (!(imports & 0x800u) ||
+                    !board_call(id - 0x3000, stack, f->stack_refs, &f->sp, m->stack)) return 0;
+                continue;
+            }
+#endif
             if (id < 1 || id > 11 || !(imports & (1u << (id - 1)))) return 0;
 #ifdef BIRCH_PANEL
             if (id == 11) {
@@ -278,6 +285,16 @@ static int execute_image(const uint8_t *image, unsigned size) {
         } else return 0;
     }
     return 0;
+}
+static int execute_image(const uint8_t *image, unsigned size) {
+    int ok = execute_guest(image, size);
+#ifdef BIRCH_BOARD
+    if (spi_active) {
+        finish_spi();
+        return 0;
+    }
+#endif
+    return ok;
 }
 #ifndef BIRCH_OTA
 static int run(void) { return execute_image(image, sizeof image); }
