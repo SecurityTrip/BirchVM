@@ -54,6 +54,7 @@ ran on ESP8266 after OTA and a cold start.
 * 0.0.9 Offline linker and verified application images.
 * 0.1.0 Embedded static calls, bounded frames, recursion and OTA validation on ESP8266.
 * 0.2.0 Strings and primitive arrays in a bounded per-invocation arena.
-* 0.3–0.4 Hardware SDK and simulator, Kotlin runtime, Gradle and flashing.
+* 0.3.0 Final Kotlin classes, constructors, instance methods and compacting GC on ESP8266.
+* 0.4 Hardware SDK and simulator, Kotlin runtime, Gradle and flashing.
 * 0.5–0.9 Networking, RP and STM32 ports, debugger, scheduling, stabilization.
 * 1.0 Stable documented profile, SDK and reproducible device builds.

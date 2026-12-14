@@ -286,6 +286,25 @@ It exercises indexing, size, string equality, interpolation and function
 arguments. Use printable ASCII for the LCD. See [profile 3 limits](../../docs/APPLICATION_IMAGE.md#profile-3-values)
 before creating strings in loops.
 
+## Classes and heap
+
+Upgrade a receiver older than 0.3.0 once using the USB pairing command
+above. With the new interpreter and the 0x27 LCD, run
+
+```powershell
+.\gradlew.bat preview -Papp=Objects
+.\gradlew.bat ota -Papp=Objects
+```
+
+[Objects.kt](../../examples/blink/src/main/kotlin/objects/Objects.kt)
+creates a Holder referencing a Counter. Each step creates two nodes that
+reference each other, increments the counter and returns. The pair becomes
+unreachable. After 100 steps an explicit collection reclaims the remaining
+garbage. Expect `Count: 100` and `GC: 7 Live: 2` with the supplied example.
+The seven collections include the explicit one. Counts are sampled before
+building the display strings. See the [heap limits](../../docs/GARBAGE_COLLECTOR.md#embedded-bvm1-heap).
+Run `.\gradlew.bat ota -Papp=Web` to restore the control panel.
+
 ## Local web panel
 
 Use the LCD wiring and Windows station profile above. The

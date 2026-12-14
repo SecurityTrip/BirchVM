@@ -1,5 +1,15 @@
 # Hardware evidence
 
+## 0.3.0 Classes and compacting GC on ESP-12E, 2026-12-15
+
+The USB installer verified a 332384-byte firmware. The OTA receiver
+activated [Objects.kt](../examples/blink/src/main/kotlin/objects/Objects.kt)
+from a 1821-byte BVM1 image. HTTP health matched ID `79e982eb33dd3eec`.
+The operator confirmed `Count: 100` and `GC: 7 Live: 2` on the LCD after
+a power cycle. This exercises 100 pairs of unreachable cyclic objects,
+a live reference from Holder to Counter, six automatic collections and one
+explicit collection. GC pause duration and long-term stability were not measured.
+
 ## 0.2.0 Strings and arrays on ESP-12E, 2026-12-15
 
 The USB installer verified the 330608-byte OTA runtime. The station then

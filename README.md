@@ -38,6 +38,15 @@ passes arrays and strings between functions and prints two calculated lines.
 Use `gradlew.bat preview -Papp=Values` or
 [upload over Wi-Fi](platforms/esp8266/FLASH.md#strings-and-arrays).
 
+## Classes and garbage collection on ESP8266
+
+BirchVM 0.3.0 runs constructors, properties and methods on final Kotlin
+classes. [Objects.kt](examples/blink/src/main/kotlin/objects/Objects.kt)
+creates 100 pairs of cyclically linked nodes on a 32-object heap, keeps a
+counter alive through a holder and prints the collection statistics.
+Run `gradlew.bat preview -Papp=Objects` or
+[upload over Wi-Fi](platforms/esp8266/FLASH.md#classes-and-heap).
+
 ## Run Kotlin Blink
 
 ```sh
