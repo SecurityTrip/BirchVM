@@ -3,6 +3,7 @@ use birchvm_core::{Error, Result, image::Platform};
 #[derive(Default)]
 pub struct Desktop {
     pub elapsed_ms: u64,
+    connected: bool,
 }
 
 impl Platform for Desktop {
@@ -18,6 +19,32 @@ impl Platform for Desktop {
             return Err(Error::Platform);
         }
         self.elapsed_ms += ms as u64;
+        Ok(())
+    }
+    fn pwm(&mut self, pin: i32, duty: i32) -> Result<()> {
+        if pin != 2 || u8::try_from(duty).is_err() {
+            return Err(Error::Platform);
+        }
+        println!("{} ms PWM{pin}={duty}", self.elapsed_ms);
+        Ok(())
+    }
+    fn i2c(&mut self, address: i32, byte: i32) -> Result<()> {
+        if !(8..=119).contains(&address) || u8::try_from(byte).is_err() {
+            return Err(Error::Platform);
+        }
+        println!("{} ms I2C[{address}]={byte}", self.elapsed_ms);
+        Ok(())
+    }
+    fn wifi(&mut self) -> Result<()> {
+        self.connected = true;
+        println!("{} ms WiFi simulated", self.elapsed_ms);
+        Ok(())
+    }
+    fn udp(&mut self, byte: i32) -> Result<()> {
+        if !self.connected || u8::try_from(byte).is_err() {
+            return Err(Error::Platform);
+        }
+        println!("{} ms UDP={byte}", self.elapsed_ms);
         Ok(())
     }
     fn uart(&mut self, value: i32) -> Result<()> {

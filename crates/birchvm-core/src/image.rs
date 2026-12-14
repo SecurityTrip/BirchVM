@@ -8,12 +8,28 @@ const HEADER: usize = 12;
 const GPIO: usize = 1;
 const SLEEP: usize = 2;
 const UART: usize = 3;
+const PWM: usize = 4;
+const I2C: usize = 5;
+const WIFI: usize = 6;
+const UDP: usize = 7;
 
 /// Native calls available to the bounded integer profile.
 pub trait Platform {
     fn write(&mut self, pin: i32, level: i32) -> Result<()>;
     fn sleep(&mut self, ms: i32) -> Result<()>;
     fn uart(&mut self, value: i32) -> Result<()>;
+    fn pwm(&mut self, _pin: i32, _duty: i32) -> Result<()> {
+        Err(Platform)
+    }
+    fn i2c(&mut self, _address: i32, _byte: i32) -> Result<()> {
+        Err(Platform)
+    }
+    fn wifi(&mut self) -> Result<()> {
+        Err(Platform)
+    }
+    fn udp(&mut self, _byte: i32) -> Result<()> {
+        Err(Platform)
+    }
 }
 
 fn crc(data: &[u8]) -> u32 {
@@ -61,6 +77,10 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
                 (b"dev/birchvm/hardware/Gpio", b"write", b"(II)V") => GPIO,
                 (b"dev/birchvm/hardware/Time", b"sleep", b"(I)V") => SLEEP,
                 (b"dev/birchvm/hardware/Uart", b"write", b"(I)V") => UART,
+                (b"dev/birchvm/hardware/Pwm", b"write", b"(II)V") => PWM,
+                (b"dev/birchvm/hardware/I2c", b"write", b"(II)V") => I2C,
+                (b"dev/birchvm/hardware/Wifi", b"connect", b"()V") => WIFI,
+                (b"dev/birchvm/hardware/Udp", b"send", b"(I)V") => UDP,
                 _ => return Err(ExternalCall),
             };
             buf[HEADER + r.pos - 2..HEADER + r.pos].copy_from_slice(&(id as u16).to_be_bytes());
@@ -126,9 +146,16 @@ impl<'a> Image<'a> {
                     0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
                     0x60 | 0x64 | 0x68 => (2, 1),
-                    0xb8 if (1..=3).contains(&op.arg) => {
+                    0xb8 if (GPIO..=UDP).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
-                        (if op.arg == GPIO { 2 } else { 1 }, 0)
+                        (
+                            match op.arg {
+                                GPIO | PWM | I2C => 2,
+                                WIFI => 0,
+                                _ => 1,
+                            },
+                            0,
+                        )
                     }
                     byte => return Err(UnsupportedOpcode { pc, byte }),
                 };
@@ -238,6 +265,7 @@ impl<'a> Image<'a> {
                     }
                 }
                 0xa7 => r.pos = a,
+                0xb8 if a == WIFI => platform.wifi()?,
                 0xb8 => {
                     sp -= 1;
                     match a {
@@ -245,6 +273,15 @@ impl<'a> Image<'a> {
                             sp -= 1;
                             platform.write(s[sp], s[sp + 1])?
                         }
+                        PWM => {
+                            sp -= 1;
+                            platform.pwm(s[sp], s[sp + 1])?
+                        }
+                        I2C => {
+                            sp -= 1;
+                            platform.i2c(s[sp], s[sp + 1])?
+                        }
+                        UDP => platform.udp(s[sp])?,
                         SLEEP => platform.sleep(s[sp])?,
                         UART => platform.uart(s[sp])?,
                         _ => return Err(ExternalCall),

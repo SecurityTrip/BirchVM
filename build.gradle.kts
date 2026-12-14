@@ -36,9 +36,17 @@ val generateWide = tasks.register("generateWide") {
     }
 }
 
-val compileFixtures = tasks.register<JavaCompile>("compileFixtures") {
-    source("tests/fixtures", "sdk/hardware-api/src/main/java", "examples/blink/src/main/java", generateWide)
+// Keep native stubs outside the bounded guest class directory.
+val compileHardwareApi = tasks.register<JavaCompile>("compileHardwareApi") {
+    source("sdk/hardware-api/src/main/java")
     classpath = files()
+    options.release.set(8)
+    destinationDirectory.set(layout.buildDirectory.dir("hardware-api"))
+}
+
+val compileFixtures = tasks.register<JavaCompile>("compileFixtures") {
+    source("tests/fixtures", "examples/blink/src/main/java", generateWide)
+    classpath = files(compileHardwareApi)
     options.release.set(8)
     destinationDirectory.set(layout.buildDirectory.dir("fixtures"))
 }

@@ -21,7 +21,7 @@ All multibyte values use big-endian byte order.
 
 Supported instructions are nop, iconst_m1 through iconst_5, bipush, sipush,
 iload_0..3, istore_0..3, iinc, iadd, isub, imul, integer comparisons, goto,
-invokestatic for the three [platform calls](NATIVE_INTERFACE.md) and return.
+invokestatic for the [platform calls](NATIVE_INTERFACE.md) and return.
 The verifier checks branch boundaries, stack depth at control-flow merges,
 definite assignment, import masks, sizes and checksum. CRC detects corruption
 and provides no authenticity. Only run trusted programs.
@@ -30,4 +30,5 @@ Run `birchvm simulate Blink.bvm` or `birchvm run Blink.bvm`. The desktop host
 allows GPIO2 only, 0 to 1000 ms per delay, 10 seconds total virtual sleep,
 byte UART output and 100000 instructions. Host policies can be stricter than
 the image's import requests. There is no JAR linker, general class container
-or persistent application updater yet.
+or independent application partition. The ESP8266 Flash build embeds the
+image and replaces the firmware on each upload.
