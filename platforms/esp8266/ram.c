@@ -31,8 +31,13 @@ static void service_vm(void) { REG(0x914) = 0x73; }
 static int native_call(unsigned id, int first, int second) {
     if (id == 1) return gpio(first, second);
     if (id == 2) {
-        service_vm();
-        ets_delay_us(first * 1000u);
+        // Keep servicing the watchdog throughout a long guest sleep.
+        while (first > 0) {
+            int chunk = first > 250 ? 250 : first;
+            service_vm();
+            ets_delay_us(chunk * 1000u);
+            first -= chunk;
+        }
         return 1;
     }
     if (id != 3 || (unsigned)first > 255) return 0;

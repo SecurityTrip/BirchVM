@@ -15,7 +15,11 @@ impl Platform for Desktop {
         Ok(())
     }
     fn sleep(&mut self, ms: i32) -> Result<()> {
-        if !(0..=1000).contains(&ms) || self.elapsed_ms + ms as u64 > 10000 {
+        let remaining = 10_000 - self.elapsed_ms;
+        if ms < 0 || ms as u64 > remaining {
+            eprintln!(
+                "Time.sleep({ms}) is outside 0..={remaining} ms. Each cycle allows 10000 ms of sleep."
+            );
             return Err(Error::Platform);
         }
         self.elapsed_ms += ms as u64;
@@ -51,5 +55,24 @@ impl Platform for Desktop {
         let byte = u8::try_from(value).map_err(|_| Error::Platform)?;
         println!("{} ms UART={byte}", self.elapsed_ms);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleep_uses_one_budget_per_cycle() {
+        let mut board = Desktop::default();
+        board.sleep(1000).unwrap();
+        board.sleep(2000).unwrap();
+        assert_eq!(board.elapsed_ms, 3000);
+        assert_eq!(board.sleep(-1), Err(Error::Platform));
+        assert_eq!(board.sleep(7001), Err(Error::Platform));
+        board.sleep(7000).unwrap();
+        board.sleep(0).unwrap();
+        assert_eq!(board.sleep(1), Err(Error::Platform));
+        assert_eq!(Desktop::default().sleep(10000), Ok(()));
     }
 }

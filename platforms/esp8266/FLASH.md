@@ -16,7 +16,7 @@ write four alternating levels with waits of 100, 100, 100 and 700 ms.
 
 The firmware calls main again after it returns, with fresh locals.
 Use one finite cycle. The minimum cycle duration is 100 ms. Delays must be
-0 to 1000 ms each and at most 10000 ms in total. The limit per cycle is
+nonnegative and total at most 10000 ms per cycle. A single 2000 ms sleep is valid. The limit per cycle is
 100000 instructions. Use small integer constants, local variables and
 while loops. Avoid helper methods, collections and Kotlin library calls.
 See [supported bytecodes](../../docs/APPLICATION_IMAGE.md).

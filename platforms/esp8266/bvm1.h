@@ -77,7 +77,7 @@ static int run(void) {
             int32_t first = args ? stack[sp] : 0;
             int32_t second = args == 2 ? stack[sp + 1] : 0;
             if (id == 2) {
-                if (first < 0 || first > 1000 || (unsigned)first > remaining_ms) return 0;
+                if (first < 0 || (unsigned)first > remaining_ms) return 0;
                 remaining_ms -= first;
             }
             if (!native_call(id, first, second)) return 0;

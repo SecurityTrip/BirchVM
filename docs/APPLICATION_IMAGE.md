@@ -27,7 +27,7 @@ definite assignment, import masks, sizes and checksum. CRC detects corruption
 and provides no authenticity. Only run trusted programs.
 
 Run `birchvm simulate Blink.bvm` or `birchvm run Blink.bvm`. The desktop host
-allows GPIO2 only, 0 to 1000 ms per delay, 10 seconds total virtual sleep,
+allows GPIO2 only, nonnegative delays, 10 seconds total virtual sleep per invocation,
 byte UART output and 100000 instructions. Host policies can be stricter than
 the image's import requests. There is no JAR linker, general class container
 or independent application partition. The ESP8266 Flash build embeds the
