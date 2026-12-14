@@ -1,5 +1,15 @@
 # Hardware evidence
 
+## 0.2.0 Strings and arrays on ESP-12E, 2026-12-15
+
+The USB installer verified the 330608-byte OTA runtime. The station then
+activated [Values.kt](../examples/blink/src/main/kotlin/values/Values.kt)
+over Wi-Fi. The image was 1694 bytes, ID `932f11eec927022c`. HTTP health
+matched the OTA receipt. The operator confirmed `Sum(3) = 42` and
+`Byte[1] = -7` on the 16×2 display after power cycling. The host simulator
+matched all 186 I²C writes. Allocation and index failures were tested on
+the host only.
+
 ## 0.1.0 Kotlin function calls on ESP-12E, 2026-12-15
 
 The USB installer verified the updated 329312-byte OTA runtime. Its built-in

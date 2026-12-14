@@ -267,9 +267,24 @@ uses GPIO2 and the same 0x27 LCD as Web. Run `.\gradlew.bat ota -Papp=Web`
 to restore browser controls.
 
 For your own application, put top-level functions in the Kotlin source
-set and call them from MyBlink.kt. Use Int or Boolean parameters and
-Int, Boolean or Unit results. The [image limits](../../docs/APPLICATION_IMAGE.md)
+set and call them from MyBlink.kt. The [image limits](../../docs/APPLICATION_IMAGE.md)
 include 32 methods and 16 simultaneous calls counting main.
+
+## Strings and arrays
+
+Use the USB pairing command once if your receiver predates 0.2.0.
+With the updated receiver and an LCD at 0x27 run
+
+```powershell
+.\gradlew.bat preview -Papp=Values
+.\gradlew.bat ota -Papp=Values
+```
+
+[Values.kt](../../examples/blink/src/main/kotlin/values/Values.kt) computes
+`Sum(3) = 42` from an IntArray and `Byte[1] = -7` from a signed ByteArray.
+It exercises indexing, size, string equality, interpolation and function
+arguments. Use printable ASCII for the LCD. See [profile 3 limits](../../docs/APPLICATION_IMAGE.md#profile-3-values)
+before creating strings in loops.
 
 ## Local web panel
 

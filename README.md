@@ -30,6 +30,14 @@ or [install over Wi-Fi](platforms/esp8266/FLASH.md#kotlin-function-calls).
 The [Kotlin LCD SDK](sdk/hardware-api/LCD.md) drives a PCF8574T backpack
 over I2C. Preview the two-line example with `gradlew.bat preview -Papp=Lcd`.
 
+## Strings and arrays on ESP8266
+
+BirchVM 0.2.0 supports Kotlin string templates, IntArray and ByteArray in
+the embedded profile. [Values.kt](examples/blink/src/main/kotlin/values/Values.kt)
+passes arrays and strings between functions and prints two calculated lines.
+Use `gradlew.bat preview -Papp=Values` or
+[upload over Wi-Fi](platforms/esp8266/FLASH.md#strings-and-arrays).
+
 ## Run Kotlin Blink
 
 ```sh

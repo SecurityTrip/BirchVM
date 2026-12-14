@@ -37,6 +37,9 @@ after power cycling. See [hardware evidence](HARDWARE_SUPPORT.md).
 0.1.0 adds [embedded function calls](APPLICATION_IMAGE.md) on ESP8266.
 The Calls example ran through OTA independently of the USB firmware update.
 The separate ESP32-S3 hardware gate remains open.
+0.2.0 adds Kotlin string templates, signed byte arrays and integer arrays.
+The [Values example](../examples/blink/src/main/kotlin/values/Values.kt)
+ran on ESP8266 after OTA and a cold start.
 
 ### Milestones
 
@@ -50,6 +53,7 @@ The separate ESP32-S3 hardware gate remains open.
 * 0.0.8 Minimal Java runtime and native Hello World.
 * 0.0.9 Offline linker and verified application images.
 * 0.1.0 Embedded static calls, bounded frames, recursion and OTA validation on ESP8266.
-* 0.2–0.4 Hardware SDK and simulator, Kotlin runtime, Gradle and flashing.
+* 0.2.0 Strings and primitive arrays in a bounded per-invocation arena.
+* 0.3–0.4 Hardware SDK and simulator, Kotlin runtime, Gradle and flashing.
 * 0.5–0.9 Networking, RP and STM32 ports, debugger, scheduling, stabilization.
 * 1.0 Stable documented profile, SDK and reproducible device builds.
