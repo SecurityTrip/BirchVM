@@ -305,6 +305,13 @@ The seven collections include the explicit one. Counts are sampled before
 building the display strings. See the [heap limits](../../docs/GARBAGE_COLLECTOR.md#embedded-bvm1-heap).
 Run `.\gradlew.bat ota -Papp=Web` to restore the control panel.
 
+## Hardware SDK 0.4.0
+
+Use the [device guide](../../sdk/hardware-api/DEVICES.md) for pin assignments,
+UART diagnostics, ADC, SPI loopback, I²C, GPIO, PWM and settings. A receiver
+older than 0.4.0 requires one USB upgrade. In addition to the application
+slots, reserve 0x104000 through 0x105FFF for the persistent settings journal.
+
 ## Local web panel
 
 Use the LCD wiring and Windows station profile above. The

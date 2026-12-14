@@ -1,5 +1,24 @@
 # Hardware evidence
 
+## 0.4.0 Hardware SDK on ESP-12E, 2026-12-15
+
+The installer verified the 335712-byte runtime and provisioned OTA.
+The [Kotlin SDK tests](../sdk/hardware-api/DEVICES.md) used the same
+ESP-12E with a PCF8574T at 0x27. Results from separate OTA applications
+were as follows.
+
+| Example | Evidence |
+| --- | --- |
+| Console | UART0 echoed 0x5A, 0x00 and 0xFF on COM3. GPIO2 with pull-up read high. A0 returned 18, 18 and 10 without a calibrated source. |
+| Loopback | With D6 wired to D7, nine UART reports indicated all four SPI modes passed at a requested 1 MHz. Each mode exchanged 00 55 AA FF and a separate 5A. |
+| Store | Saved integer 42 to settings slot 15. |
+| Hardware | After changing apps and cycling power, the operator confirmed Flash: 42, I2C OK and the bright, off and dim LED sequence. The LCD test wrote to the PCF8574T and requested one byte back. |
+
+The PWM duty command was 191/255 on an active-low LED. Output timing
+and ADC accuracy were not measured. SPI was tested by loopback only.
+Register-addressed I²C used a simulator. A host NOR model tested torn
+appends, rollover, readback and skipped duplicate settings writes.
+
 ## 0.3.0 Classes and compacting GC on ESP-12E, 2026-12-15
 
 The USB installer verified a 332384-byte firmware. The OTA receiver

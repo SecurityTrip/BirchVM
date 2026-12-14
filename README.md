@@ -25,6 +25,14 @@ functions from [Math.kt](examples/blink/src/main/kotlin/calls/Math.kt),
 prints their results and pulses GPIO2 twice. Run `gradlew.bat preview -Papp=Calls`
 or [install over Wi-Fi](platforms/esp8266/FLASH.md#kotlin-function-calls).
 
+## Hardware SDK
+
+The [0.4.0 Kotlin device guide](sdk/hardware-api/DEVICES.md) covers GPIO,
+PWM, A0, UART, I²C, SPI, LCD and persistent integer settings. After pairing
+an ESP-12E with the updated receiver and an LCD, use
+`gradlew.bat ota -Papp=Store` to write the demo value to slot 15, followed
+by `gradlew.bat ota -Papp=Hardware` to read it.
+
 ## Write to a character LCD
 
 The [Kotlin LCD SDK](sdk/hardware-api/LCD.md) drives a PCF8574T backpack
