@@ -21,11 +21,14 @@ static bool read_network() {
     if (Serial.readBytes(ssid, header[2]) != header[2] ||
         Serial.readBytes(key, header[3]) != header[3]) return false;
     WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(false);
     WiFi.begin(ssid, key);
     return true;
 }
 
 static int join_network() {
+    static bool rejected = false;
+    if (rejected) return 0;
     has_ip = false;
     if (!provisioned) {
         provisioned = read_network();
@@ -37,6 +40,12 @@ static int join_network() {
         WiFi.reconnect();
     }
     for (int i = 0; i < 150; ++i) {
+        if (WiFi.status() == WL_WRONG_PASSWORD) {
+            rejected = true;
+            WiFi.disconnect(false);
+            Serial.println("WIFI OFFLINE authentication rejected");
+            return 0;
+        }
         if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
             station_ip = WiFi.localIP();
             has_ip = true;

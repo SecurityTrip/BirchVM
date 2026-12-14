@@ -9,6 +9,10 @@ if ([Text.Encoding]::UTF8.GetByteCount($ssid) -notin 1..32) {
 }
 $key = Read-Host 'Wi-Fi password' -AsSecureString
 if ($key.Length -notin 8..63) { throw 'Expected 8 to 63 characters.' }
+$confirm = Read-Host 'Repeat Wi-Fi password' -AsSecureString
 $credential = [PSCredential]::new($ssid, $key)
+if ($credential.GetNetworkCredential().Password -cne [PSCredential]::new($ssid, $confirm).GetNetworkCredential().Password) {
+    throw 'Passwords differ. Saved settings have not changed.'
+}
 $credential | Export-Clixml -LiteralPath (Join-Path $folder 'wifi.xml')
 Write-Host 'Saved for the current Windows user. No credentials sent to the board yet.'

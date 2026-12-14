@@ -151,7 +151,7 @@ powershell.exe -NoProfile -File .\platforms\esp8266\wifi.ps1
 .\gradlew.bat flash -Papp=Wifi -Pport=COM3
 ```
 
-The prompt saves the SSID and a Windows-protected password under
+The prompt asks for the password twice. It saves the SSID and a Windows-protected password under
 .birchvm/wifi.xml for the current account. The password is sent in plaintext
 over the physical serial link after the boot banner and configuration request.
 Use trusted hardware only. The board identifier and application ID are
@@ -162,6 +162,8 @@ firmware skips the write. Delete wifi.xml to remove the saved local profile.
 
 The preview uses a simulated address. On the board look for WIFI CONNECTED
 with an IP address and signal strength in build/esp8266/flash/boot.log.
+An authentication rejection stops further connection attempts until reset.
+Run wifi.ps1 again to update the profile, then repeat the flash command.
 A DHCP lease alone does not establish internet connectivity.
 The Wi-Fi example opens no network services and sends no application packets.
 
