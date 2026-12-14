@@ -110,6 +110,31 @@ two seconds plus scan time. A count of zero means no acknowledgements.
 alone does not identify a device or confirm that an LCD can display text.
 Preview reports a simulated scan without inventing detected addresses.
 
+## LCM1602 with a PCF8574T backpack
+
+The following examples expect a single device at 0x27 and the common
+[PCF8574 pin mapping](https://docs.wokwi.com/parts/wokwi-lcd1602).
+Confirm the address using Scan first. Keep 5 V pull-ups isolated from
+the ESP8266. The expander can answer at 3.3 V even if the LCD glass
+has insufficient contrast at that supply voltage.
+
+* [Backlight.kt](../../examples/blink/src/main/kotlin/backlight/Backlight.kt)
+  switches P3 twice per four-second cycle. Watch for two brief dark intervals.
+* [Lcd.kt](../../examples/blink/src/main/kotlin/lcd/Lcd.kt) sends the
+  [HD44780 4-bit initialization sequence](https://cdn-shop.adafruit.com/datasheets/HD44780.pdf#page=46)
+  and writes BirchVM to the first row. The firmware repeats the sequence
+  after a five-second pause.
+
+```powershell
+.\gradlew.bat preview -Papp=Lcd
+python tests/check_lcd.py
+.\gradlew.bat flash -Papp=Backlight -Pport=COM3
+.\gradlew.bat flash -Papp=Lcd -Pport=COM3
+```
+
+Each flash command replaces the previous demo. The offline test verifies
+all 84 simulated writes, including the enable pulses and delay positions.
+
 ## Optional peripherals
 
 Use the [Java bindings](../../sdk/hardware-api/src/main/java/dev/birchvm/hardware)
