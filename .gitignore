@@ -46,3 +46,8 @@ bin/
 
 ### Rust ###
 /target/
+
+# Local device backups and build tools
+/.birchvm/
+.pio/
+__pycache__/
