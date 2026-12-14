@@ -1,5 +1,19 @@
 # Hardware evidence
 
+## 0.1.0 Kotlin function calls on ESP-12E, 2026-12-15
+
+The USB installer verified the updated 329312-byte OTA runtime. Its built-in
+profile 1 Web app started and the station accepted a profile 2 image over Wi-Fi.
+The [Calls example](../examples/blink/src/main/kotlin/calls/Calls.kt)
+uses cross-file recursion, two-argument helpers, Boolean and integer results,
+and shared LCD state. The final image was 2124 bytes. Both the OTA receipt
+and HTTP health reported `976f0edf7ba19a76`. The operator confirmed
+`5! = 120`, `fib(8) = 21` and two flashes on GPIO2 after a power cycle.
+The simulator verified both LCD byte sequences and predicted two 120 ms
+pulses in a 2500 ms cycle. Physical timing was not measured.
+The RAM probe compiled with MyBlink. The frame limit and malformed method
+directories were tested on the host.
+
 ## ESP-12E Flash and cold start, 2026-12-14
 
 The [MyBlink](../examples/blink/src/main/kotlin/mine/MyBlink.kt) example ran

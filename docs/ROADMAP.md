@@ -29,12 +29,14 @@ operations on literals, console output and manual garbage collection.
 
 ### Experimental hardware path
 
-The single-method BVM1 linker, Kotlin/Java hardware API and desktop
+The BVM1 linker, Kotlin/Java hardware API and desktop
 simulator pass Blink tests. The ESP8266 SDK adds PWM, UART, I2C and
 optional Wi-Fi station mode with single-byte UDP output. An experimental C port executed the same image
 on an ESP8266 from RAM. An embedded MyBlink image also ran from Flash
 after power cycling. See [hardware evidence](HARDWARE_SUPPORT.md).
-ESP32-S3 firmware and application updates independent of firmware remain open.
+0.1.0 adds [embedded function calls](APPLICATION_IMAGE.md) on ESP8266.
+The Calls example ran through OTA independently of the USB firmware update.
+The separate ESP32-S3 hardware gate remains open.
 
 ### Milestones
 
@@ -47,7 +49,7 @@ ESP32-S3 firmware and application updates independent of firmware remain open.
 * 0.0.7 Exceptions, verification, resource accounting and fuzzing.
 * 0.0.8 Minimal Java runtime and native Hello World.
 * 0.0.9 Offline linker and verified application images.
-* 0.1 Hardware gate: run Blink on a physical ESP32-S3.
+* 0.1.0 Embedded static calls, bounded frames, recursion and OTA validation on ESP8266.
 * 0.2–0.4 Hardware SDK and simulator, Kotlin runtime, Gradle and flashing.
 * 0.5–0.9 Networking, RP and STM32 ports, debugger, scheduling, stabilization.
 * 1.0 Stable documented profile, SDK and reproducible device builds.

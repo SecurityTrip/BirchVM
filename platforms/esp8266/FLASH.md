@@ -19,7 +19,7 @@ The firmware calls main again after it returns, with fresh locals.
 Use one finite cycle. The minimum cycle duration is 100 ms. Delays must be
 nonnegative and total at most 10000 ms per cycle. A single 2000 ms sleep is valid. The limit per cycle is
 100000 instructions. Use small integer constants, local variables and
-while loops. Avoid helper methods, collections and Kotlin library calls.
+while loops. Use top-level helper functions. Avoid collections and Kotlin library calls.
 See [supported bytecodes](../../docs/APPLICATION_IMAGE.md).
 
 Run from the root in PowerShell with JDK 21, Rust and Cargo.
@@ -248,6 +248,28 @@ slot runs first, followed on failure by the previous slot and finally
 the bundled Web app. This covers interpreter failures during startup,
 not arbitrary later hardware faults. If the receipt is lost, rerun the
 same Gradle command to check activation.
+
+## Kotlin function calls
+
+Upgrade a pre-0.1.0 receiver once with the USB pairing command above.
+If already upgraded, use only the following commands.
+
+```powershell
+.\gradlew.bat preview -Papp=Calls
+.\gradlew.bat ota -Papp=Calls
+```
+
+[Calls.kt](../../examples/blink/src/main/kotlin/calls/Calls.kt) initializes
+the LCD and passes values to a display helper. [Math.kt](../../examples/blink/src/main/kotlin/calls/Math.kt)
+implements factorial, Fibonacci and a Boolean check. Expect `5! = 120` and
+`fib(8) = 21`, with two 120 ms pulses per successful cycle. The example
+uses GPIO2 and the same 0x27 LCD as Web. Run `.\gradlew.bat ota -Papp=Web`
+to restore browser controls.
+
+For your own application, put top-level functions in the Kotlin source
+set and call them from MyBlink.kt. Use Int or Boolean parameters and
+Int, Boolean or Unit results. The [image limits](../../docs/APPLICATION_IMAGE.md)
+include 32 methods and 16 simultaneous calls counting main.
 
 ## Local web panel
 

@@ -6,7 +6,7 @@ plugins {
 application { mainClass.set("ru.securitytrip.MainKt") }
 
 group = "ru.securitytrip"
-version = "0.0.8-dev.1"
+version = "0.1.0"
 
 repositories {
     mavenCentral()

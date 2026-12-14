@@ -17,6 +17,14 @@ After [one-time OTA pairing](platforms/esp8266/FLASH.md#kotlin-ota-over-wi-fi),
 run `gradlew.bat ota -Papp=MyBlink` to install your edits over the LAN.
 Use `gradlew.bat ota -Papp=Web` to return to the LCD and LED control panel.
 
+## Kotlin functions on ESP8266
+
+BirchVM 0.1.0 adds bounded static calls to the embedded interpreter.
+[Calls.kt](examples/blink/src/main/kotlin/calls/Calls.kt) calls recursive
+functions from [Math.kt](examples/blink/src/main/kotlin/calls/Math.kt),
+prints their results and pulses GPIO2 twice. Run `gradlew.bat preview -Papp=Calls`
+or [install over Wi-Fi](platforms/esp8266/FLASH.md#kotlin-function-calls).
+
 ## Write to a character LCD
 
 The [Kotlin LCD SDK](sdk/hardware-api/LCD.md) drives a PCF8574T backpack
