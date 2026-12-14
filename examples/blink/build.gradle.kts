@@ -17,6 +17,11 @@ java {
 sourceSets.main { java.srcDir("../../sdk/hardware-api/src/main/java") }
 tasks.compileJava { options.release.set(8) }
 
+// These short host builds also run on volumes without hard-link support.
+tasks.withType<Exec>().configureEach {
+    environment("CARGO_INCREMENTAL", "0")
+}
+
 val image = layout.buildDirectory.file("Blink.bvm")
 val pack = tasks.register<Exec>("pack") {
     dependsOn("classes")

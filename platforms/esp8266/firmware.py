@@ -42,8 +42,10 @@ def prepare(path):
     data = path.read_bytes()
     snapshot = OUT / "app.bvm"
     snapshot.write_bytes(data)
-    subprocess.run(["cargo", "run", "--quiet", "--locked", "--", "simulate", snapshot],
-                   cwd=ROOT, check=True)
+    result = subprocess.run(["cargo", "run", "--quiet", "--locked", "--", "simulate", snapshot],
+                            cwd=ROOT)
+    if result.returncode:
+        raise SystemExit("Simulation failed. Flash was not modified.")
     app_id = digest(data)[:16]
     header = f'#define APP_ID "{app_id}"\n'
     if data[10] & 0x60:
@@ -96,7 +98,15 @@ def backup(esp, mac):
 
 def install(port, firmware, app_id):
     import esptool
-    with esptool.detect_chip(port=port, baud=115200) as rom:
+    try:
+        device = esptool.detect_chip(port=port, baud=115200)
+    except OSError as error:
+        raise SystemExit(
+            f"Cannot open or configure {port}. Flash was not modified. "
+            "Close serial monitors and check the USB serial driver. "
+            f"{ascii(str(error))}"
+        ) from None
+    with device as rom:
         if rom.CHIP_NAME != "ESP8266":
             rom.hard_reset()
             raise ValueError("Expected ESP8266")

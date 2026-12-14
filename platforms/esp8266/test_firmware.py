@@ -61,6 +61,12 @@ class InstallTests(unittest.TestCase):
         self.tool.write_flash.assert_not_called()
         self.esp.hard_reset.assert_called_once()
 
+    def test_serial_error_before_flash(self):
+        self.tool.detect_chip.side_effect = OSError("Cannot configure port")
+        with self.assertRaisesRegex(SystemExit, "Flash was not modified"):
+            self.install()
+        self.tool.write_flash.assert_not_called()
+
     def test_backup_failure(self):
         self.tool.verify_flash.side_effect = ValueError()
         with self.assertRaises(ValueError):
