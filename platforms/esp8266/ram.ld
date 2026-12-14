@@ -19,3 +19,5 @@ SECTIONS {
 PROVIDE(ets_delay_us = 0x40002ecc);
 /* ESP8266 SDK eagle.rom.addr.v6.ld, signed division for idiv and irem. */
 PROVIDE(__divsi3 = 0x4000dc88);
+PROVIDE(__udivsi3 = 0x4000e21c);
+PROVIDE(__umodsi3 = 0x4000e268);

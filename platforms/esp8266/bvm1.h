@@ -1,4 +1,5 @@
 /* Shared bounded interpreter. The host verifies the image before compilation. */
+#include "values.h"
 static uint32_t bvm_crc32(const uint8_t *p, unsigned n) {
     uint32_t c = ~0u;
     while (n--) {
@@ -32,7 +33,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
         methods[0].args = methods[0].result = 0;
     } else {
         unsigned base = 12 + count * 6, from = 0;
-        if (image[5] != 2 || image[7] || !count || count > 32 || base >= end) return 0;
+        if ((image[5] != 2 && image[5] != 3) || image[7] || !count || count > 32 || base >= end) return 0;
         for (unsigned i = 0; i < count; ++i) {
             const uint8_t *row = image + 12 + i * 6;
             unsigned to = bvm_be16(row);
@@ -60,6 +61,11 @@ static int execute_image(const uint8_t *image, unsigned size) {
     static
 #endif
     struct Frame frames[16];
+#ifdef ARDUINO
+    static
+#endif
+    struct ValueArena arena;
+    arena.count = arena.used = 0;
     unsigned depth = 0, remaining_ms = 10000;
     int32_t lcd[5] = {0, 0, 0, 0, 0};
     frames[0].method = methods;
@@ -74,6 +80,26 @@ static int execute_image(const uint8_t *image, unsigned size) {
         if (f->pc < 0 || f->pc >= len) return 0;
         int start = f->pc, op = code[f->pc++];
         if (op == 0) continue;
+        if (image[5] == 3 && (op == 0x59 || op == 0x5c)) {
+            int n = op == 0x59 ? 1 : 2;
+            if (f->sp < n || f->sp + n > m->stack) return 0;
+            for (int j = 0; j < n; ++j) stack[f->sp+j] = stack[f->sp-n+j];
+            f->sp += n;
+            continue;
+        }
+        if (image[5] == 3 && op == 0x5f) {
+            if (f->sp < 2) return 0;
+            int32_t top = stack[f->sp-1];
+            stack[f->sp-1] = stack[f->sp-2];
+            stack[f->sp-2] = top;
+            continue;
+        }
+        if (image[5] == 3 && (op == 0x91 || op == 0x92)) {
+            if (!f->sp) return 0;
+            int32_t top = stack[f->sp-1];
+            stack[f->sp-1] = op == 0x91 ? (int8_t)top : (uint16_t)top;
+            continue;
+        }
         if (op == 0xb1 || op == 0xac) {
             if (m->result != (op == 0xac) || f->sp != m->result) return 0;
             if (!depth) return 1;
@@ -150,7 +176,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
             if (cond == 0 ? a == b : cond == 1 ? a != b : cond == 2 ? a < b :
                 cond == 3 ? a >= b : cond == 4 ? a > b : a <= b) f->pc = destination;
         } else if (op == 0xb2 || op == 0xb3) {
-            if (image[5] != 2 || f->pc + 2 > len) return 0;
+            if (image[5] < 2 || f->pc + 2 > len) return 0;
             unsigned field = bvm_be16(code + f->pc);
             f->pc += 2;
             if (field >= 5) return 0;
@@ -167,7 +193,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
             f->pc += 2;
             if (id >= 0x8000) {
                 unsigned index = id - 0x8000;
-                if (image[5] != 2 || index >= count || depth == 15) return 0;
+                if (image[5] < 2 || index >= count || depth == 15) return 0;
                 const struct Method *target = &methods[index];
                 if (f->sp < target->args || f->sp - target->args + target->result > m->stack) return 0;
                 f->sp -= target->args;
@@ -176,6 +202,10 @@ static int execute_image(const uint8_t *image, unsigned size) {
                 child->pc = child->sp = 0;
                 child->init = (1u << target->args) - 1;
                 for (unsigned i = 0; i < target->args; ++i) child->locals[i] = stack[f->sp + i];
+                continue;
+            }
+            if (image[5] == 3 && id >= 0x4000) {
+                if (!value_call(&arena, id - 0x4000, stack, &f->sp, m->stack)) return 0;
                 continue;
             }
             if (id < 1 || id > 11 || !(imports & (1u << (id - 1)))) return 0;
