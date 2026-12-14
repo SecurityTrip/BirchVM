@@ -8,6 +8,7 @@ repositories { mavenCentral() }
 
 kotlin {
     jvmToolchain(21)
+    sourceSets.main { kotlin.srcDir("../../sdk/hardware-api/src/main/kotlin") }
     compilerOptions.jvmTarget.set(JvmTarget.JVM_1_8)
 }
 java {
@@ -43,15 +44,33 @@ val entryClass = when (selectedApp) {
     "Fade" -> "fade/FadeKt.class"
     "Scan" -> "scan/ScanKt.class"
     "Lcd" -> "lcd/LcdKt.class"
+    "LcdControls" -> "controls/LcdControlsKt.class"
     "Backlight" -> "backlight/BacklightKt.class"
-    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Fade, Scan, Lcd or Backlight.")
+    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Fade, Scan, Lcd, LcdControls or Backlight.")
 }
+val lcdTools = sourceSets.create("lcdTools") {
+    java.srcDir("../../sdk/hardware-api/src/lcdTools/java")
+}
+tasks.named<JavaCompile>(lcdTools.compileJavaTaskName) { options.release.set(21) }
+dependencies {
+    add(lcdTools.implementationConfigurationName, "org.ow2.asm:asm-tree:9.6")
+}
+val linkedClass = layout.buildDirectory.file("linked/$selectedApp.class")
+val prepareGuest = tasks.register<JavaExec>("prepareGuest") {
+    dependsOn("classes", lcdTools.classesTaskName)
+    classpath = lcdTools.runtimeClasspath
+    mainClass.set("LcdLinker")
+    val classes = layout.buildDirectory.dir("classes/kotlin/main").get().asFile
+    args(classes.resolve(entryClass), classes.resolve("dev/birchvm/hardware/Lcd.class"),
+        linkedClass.get().asFile)
+}
+
 val myImage = layout.buildDirectory.file("$selectedApp.bvm")
 val myPack = tasks.register<Exec>("myPack") {
-    dependsOn("classes")
+    dependsOn(prepareGuest)
     workingDir = rootDir
     commandLine("cargo", "run", "--quiet", "--locked", "--", "build",
-        layout.buildDirectory.file("classes/kotlin/main/$entryClass").get().asFile,
+        linkedClass.get().asFile,
         "--method", "main", "--output", myImage.get().asFile)
 }
 

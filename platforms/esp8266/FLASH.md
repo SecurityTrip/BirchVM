@@ -122,18 +122,21 @@ has insufficient contrast at that supply voltage.
   switches P3 twice per four-second cycle. Watch for two brief dark intervals.
 * [Lcd.kt](../../examples/blink/src/main/kotlin/lcd/Lcd.kt) sends the
   [HD44780 4-bit initialization sequence](https://cdn-shop.adafruit.com/datasheets/HD44780.pdf#page=46)
-  and writes BirchVM to the first row. The firmware repeats the sequence
-  after a five-second pause.
+  and writes two rows via the [SDK](../../sdk/hardware-api/LCD.md).
+  The firmware repeats the sequence after a nine-second pause.
+* [LcdControls.kt](../../examples/blink/src/main/kotlin/controls/LcdControls.kt)
+  exercises backlight, cursor, scroll, a custom glyph and numeric output.
 
 ```powershell
 .\gradlew.bat preview -Papp=Lcd
+.\gradlew.bat myPack -Papp=LcdControls
 python tests/check_lcd.py
 .\gradlew.bat flash -Papp=Backlight -Pport=COM3
 .\gradlew.bat flash -Papp=Lcd -Pport=COM3
 ```
 
 Each flash command replaces the previous demo. The offline test verifies
-all 84 simulated writes, including the enable pulses and delay positions.
+all 228 LCD and 260 control demo writes, including the enable pulses and delay positions.
 
 ## Optional peripherals
 

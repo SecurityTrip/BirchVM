@@ -13,6 +13,11 @@ Flash runtime repeats one invocation of main per cycle. Preview with
 `gradlew.bat preview` on Windows. See the [Flash guide](platforms/esp8266/FLASH.md)
 before writing a board.
 
+## Write to a character LCD
+
+The [Kotlin LCD SDK](sdk/hardware-api/LCD.md) drives a PCF8574T backpack
+over I2C. Preview the two-line example with `gradlew.bat preview -Papp=Lcd`.
+
 ## Run Kotlin Blink
 
 ```sh

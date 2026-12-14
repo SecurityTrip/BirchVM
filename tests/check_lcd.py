@@ -4,26 +4,56 @@ import re
 import subprocess
 
 
-def main():
+def events_for(app):
     root = Path(__file__).resolve().parents[1]
-    image = root / "examples/blink/build/Lcd.bvm"
+    image = root / f"examples/blink/build/{app}.bvm"
     result = subprocess.run(
         ["cargo", "run", "--quiet", "--locked", "--", "simulate", image],
         cwd=root, check=True, capture_output=True, text=True,
     )
-    events = [tuple(map(int, row)) for row in re.findall(
+    return [tuple(map(int, row)) for row in re.findall(
         r"(\d+) ms I2C\[(\d+)\]=(\d+)", result.stdout
     )]
+
+
+def main():
     # HD44780 reset sequence followed by two nibbles per instruction or character.
     nibbles = [(100, 0x38), (105, 0x38), (106, 0x38), (107, 0x28)]
-    for mode, data in [(8, [0x28, 8, 1, 6, 12]), (9, b"BirchVM")]:
+    for mode, data in [(8, [0x28, 8, 1, 6, 12]), (9, b"Hello, BirchVM!"),
+                       (8, [0xC0]), (9, b"ESP8266  I2C OK")]:
         for value in data:
             ms = 107 if mode == 8 and value in (0x28, 8, 1) else 110
             nibbles.extend([(ms, (value & 240) | mode), (ms, ((value & 15) << 4) | mode)])
     expected = [(ms, 0x27, value) for ms, base in nibbles for value in (base, base | 4, base)]
+    events = events_for("Lcd")
     if events != expected:
         raise SystemExit(f"Unexpected LCD transaction sequence: {events}")
     print(f"Verified {len(expected)} LCD writes")
+
+    # The control demo starts with the same four reset nibbles and five commands.
+    controls = expected[:42] + [(110, 0x27, 0), (110, 0x27, 8)]
+
+    def send(ms, mode, values):
+        for byte in values:
+            for n in (byte >> 4, byte & 15):
+                base = (n << 4) | mode
+                controls.extend((ms, 0x27, v) for v in (base, base | 4, base))
+
+    send(110, 8, [8, 12, 14, 15])
+    send(110, 9, b"-2147483648")
+    send(610, 8, [14, 12, 0x18])
+    send(910, 8, [0x1C, 1])
+    send(913, 8, [0x40])
+    send(913, 9, [0, 10, 31, 31, 14, 4, 0, 0])
+    send(913, 8, [2])
+    send(916, 9, [0])
+    send(916, 8, [0xC0])
+    for digit in range(4):
+        send(916 + digit * 500, 9, [48 + digit])
+    events = events_for("LcdControls")
+    if events != controls:
+        raise SystemExit(f"Unexpected control transaction sequence: {events}")
+    print(f"Verified {len(controls)} control writes")
 
 
 if __name__ == "__main__":

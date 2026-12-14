@@ -57,6 +57,22 @@ The operator saw very faint text at the end of the contrast adjustment.
 The exact visible characters, operation at rated LCD supply voltage and
 the separate Backlight demo have not been independently verified.
 
+## Kotlin LCD SDK on ESP-12E, 2026-12-14
+
+With VCC back on 3.3 V, the SDK example at 0x27 ran from Flash.
+The host verified 280656 bytes and the board reported
+`BIRCHVM FLASH fde62aba04a7155e` and `BIRCHVM OK`. The operator confirmed
+both lines were readable at this supply voltage after adjusting contrast.
+
+```text
+Hello, BirchVM!
+ESP8266  I2C OK
+```
+
+The simulator matched 228 I2C writes for that demonstration and 260 for
+the separate LcdControls program. Only the two-line example was installed
+in this test. The additional controls were tested in simulation.
+
 ## ESP-12E RAM probe, 2026-12-14
 
 The ROM identified ESP8266 on the user's ESP-12E board. Windows x86-64

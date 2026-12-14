@@ -23,6 +23,8 @@ jobs:
         shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=Lcd
         shell: bash
+      - run: bash gradlew :examples:blink:myPack -Papp=LcdControls
+        shell: bash
       - run: python tests/check_lcd.py
       - run: bash gradlew :examples:blink:preview -Papp=Backlight
         shell: bash
