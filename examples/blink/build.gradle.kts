@@ -42,13 +42,14 @@ val selectedApp = providers.gradleProperty("app").getOrElse("MyBlink")
 val entryClass = when (selectedApp) {
     "MyBlink" -> "mine/MyBlinkKt.class"
     "Fade" -> "fade/FadeKt.class"
+    "Calls" -> "calls/CallsKt.class"
     "Web" -> "web/WebKt.class"
     "Wifi" -> "wifi/WifiDemoKt.class"
     "Scan" -> "scan/ScanKt.class"
     "Lcd" -> "lcd/LcdKt.class"
     "LcdControls" -> "controls/LcdControlsKt.class"
     "Backlight" -> "backlight/BacklightKt.class"
-    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Web, Wifi, Fade, Scan, Lcd, LcdControls or Backlight.")
+    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Calls, Web, Wifi, Fade, Scan, Lcd, LcdControls or Backlight.")
 }
 val lcdTools = sourceSets.create("lcdTools") {
     java.srcDir("../../sdk/hardware-api/src/lcdTools/java")
@@ -63,8 +64,8 @@ val prepareGuest = tasks.register<JavaExec>("prepareGuest") {
     classpath = lcdTools.runtimeClasspath
     mainClass.set("LcdLinker")
     val classes = layout.buildDirectory.dir("classes/kotlin/main").get().asFile
-    args(classes.resolve(entryClass), classes.resolve("dev/birchvm/hardware/Lcd.class"),
-        linkedClass.get().asFile)
+    args(entryClass.removeSuffix(".class"), classes.resolve("dev/birchvm/hardware/Lcd.class"),
+        linkedClass.get().asFile, classes)
 }
 
 val myImage = layout.buildDirectory.file("$selectedApp.bvm")

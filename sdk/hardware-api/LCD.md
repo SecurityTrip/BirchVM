@@ -56,8 +56,9 @@ cursor positions for new lines. Text is not clipped or wrapped by the SDK.
 ## Build and limits
 
 The [host linker](src/lcdTools/java/LcdLinker.java) uses ASM on JDK 21 to
-inline the driver's static Kotlin methods into the Java 8 entry point.
-The five integer fields occupy local slots 11 through 15 for one cycle.
+inline the driver's static Kotlin methods into their callers.
+When only main uses the display, five integer fields occupy locals 11 to 15.
+When helpers use it, five shared slots preserve driver state across calls.
 String literals are lowered to character writes with a shared loop per literal.
 The firmware runs the resulting BVM1 bytecode with no string heap. Dynamic
 strings, interpolation and automatic Cyrillic encoding are unsupported.
@@ -65,10 +66,11 @@ The 4096-byte code limit and 16 locals still apply after inlining. The
 10-second sleep budget includes the 110 ms initialization sequence.
 After main returns the Flash runtime runs it again, including initialization.
 
-Reproduce the two byte-by-byte trace checks with the unmodified examples.
+Reproduce the byte-by-byte trace checks with the unmodified examples.
 
 ```powershell
 .\gradlew.bat myPack -Papp=Lcd
 .\gradlew.bat myPack -Papp=LcdControls
+.\gradlew.bat myPack -Papp=Calls
 python tests/check_lcd.py
 ```

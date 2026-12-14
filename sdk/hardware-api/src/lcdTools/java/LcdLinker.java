@@ -10,7 +10,7 @@ import java.util.Map;
 import static org.objectweb.asm.Opcodes.*;
 
 /**
- * Specialize the SDK's Kotlin LCD driver into a single BVM1 entry method.
+ * Specialize the SDK's Kotlin LCD driver into BVM1 guest methods.
  * No application code is executed on the build host. The Rust linker still
  * validates every instruction, local, branch and native call.
  */
@@ -20,10 +20,12 @@ public final class LcdLinker {
     private static final int FIELD_BASE = 16 - FIELDS.size();
     private final ClassNode driver;
     private final MethodVisitor out;
+    private final boolean shared;
 
-    private LcdLinker(ClassNode driver, MethodVisitor out) {
+    private LcdLinker(ClassNode driver, MethodVisitor out, boolean shared) {
         this.driver = driver;
         this.out = out;
+        this.shared = shared;
     }
 
     private static ClassNode read(byte[] bytes) {
@@ -43,31 +45,37 @@ public final class LcdLinker {
     }
 
     public static void main(String[] args) throws Exception {
-        byte[] bytes = Files.readAllBytes(Path.of(args[0]));
-        ClassNode guest = read(bytes);
-        MethodNode main = method(guest, "main", "()V");
+        String entry = args[0];
+        var methods = new GuestMethods(Path.of(args[3])).collect(entry);
         Path target = Path.of(args[2]);
         Files.createDirectories(target.getParent());
-        boolean usesLcd = false;
-        for (var op : main.instructions) usesLcd |= lcdCall(op);
-        if (!usesLcd) {
-            Files.write(target, bytes);
-            return;
+        boolean shared = false;
+        for (var m : methods) {
+            if (m != methods.getFirst())
+                for (var op : m.instructions) shared |= lcdCall(op);
         }
-        if (guest.methods.stream().anyMatch(m -> m.name.equals("<clinit>")))
-            throw new IllegalArgumentException("BVM1 does not run static initializers");
         var writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
-        writer.visit(V1_8, ACC_PUBLIC | ACC_SUPER, guest.name, null, "java/lang/Object", null);
-        var out = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "main", "()V", null, null);
-        out.visitCode();
-        for (int i = FIELD_BASE; i < 16; ++i) {
-            out.visitInsn(ICONST_0);
-            out.visitVarInsn(ISTORE, i);
+        writer.visit(V1_8, ACC_PUBLIC | ACC_SUPER, entry, null, "java/lang/Object", null);
+        var driver = read(Files.readAllBytes(Path.of(args[1])));
+        for (var m : methods) {
+            boolean specialize = false;
+            for (var op : m.instructions) specialize |= lcdCall(op);
+            if (!specialize) {
+                m.accept(writer);
+                continue;
+            }
+            var out = writer.visitMethod(m.access, m.name, m.desc, null, null);
+            out.visitCode();
+            if (!shared) {
+                for (int i = FIELD_BASE; i < 16; ++i) {
+                    out.visitInsn(ICONST_0);
+                    out.visitVarInsn(ISTORE, i);
+                }
+            }
+            new LcdLinker(driver, out, shared).emit(m, 0, true);
+            out.visitMaxs(0, 0);
+            out.visitEnd();
         }
-        var linker = new LcdLinker(read(Files.readAllBytes(Path.of(args[1]))), out);
-        linker.emit(main, 0, true);
-        out.visitMaxs(0, 0);
-        out.visitEnd();
         writer.visitEnd();
         Files.write(target, writer.toByteArray());
     }
@@ -101,7 +109,7 @@ public final class LcdLinker {
 
     private void emit(MethodNode m, int base, boolean entry) {
         int next = base + m.maxLocals;
-        if (next > FIELD_BASE || !m.tryCatchBlocks.isEmpty())
+        if (next > (shared ? 16 : FIELD_BASE) || !m.tryCatchBlocks.isEmpty())
             throw new IllegalArgumentException("LCD local budget exceeded or exception handler in " + m.name);
         if (!entry) {
             Type[] args = Type.getArgumentTypes(m.desc);
@@ -139,7 +147,8 @@ public final class LcdLinker {
                 if (slot < 0 || !field.desc.equals("I") ||
                     (field.getOpcode() != GETSTATIC && field.getOpcode() != PUTSTATIC))
                     throw new IllegalArgumentException("Unsupported LCD field " + field.name);
-                out.visitVarInsn(field.getOpcode() == GETSTATIC ? ILOAD : ISTORE, FIELD_BASE + slot);
+                if (shared) field.accept(out);
+                else out.visitVarInsn(field.getOpcode() == GETSTATIC ? ILOAD : ISTORE, FIELD_BASE + slot);
             } else if (op instanceof VarInsnNode v) {
                 out.visitVarInsn(v.getOpcode(), base + v.var);
             } else if (op instanceof IincInsnNode inc) {

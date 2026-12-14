@@ -55,6 +55,14 @@ def main():
         raise SystemExit(f"Unexpected control transaction sequence: {events}")
     print(f"Verified {len(controls)} control writes")
 
+    controls = expected[:42]
+    send(110, 9, b"5! = 120")
+    send(110, 8, [0xC0])
+    send(110, 9, b"fib(8) = 21")
+    if events_for("Calls") != controls:
+        raise SystemExit("Nested function results did not reach both LCD rows")
+    print("Verified recursive results and shared LCD state")
+
 
 if __name__ == "__main__":
     main()
