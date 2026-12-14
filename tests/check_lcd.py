@@ -71,6 +71,14 @@ def main():
         raise SystemExit("Array results and dynamic strings did not reach both LCD rows")
     print("Verified IntArray, signed ByteArray and dynamic LCD strings")
 
+    controls = expected[:42]
+    send(110, 9, b"Count: 100")
+    send(110, 8, [0xC0])
+    send(110, 9, b"GC: 7 Live: 2")
+    if events_for("Objects") != controls:
+        raise SystemExit("Unexpected counter or GC counters after cyclic allocation")
+    print("Verified 100 increments and collection of 100 unreachable cycles")
+
 
 if __name__ == "__main__":
     main()

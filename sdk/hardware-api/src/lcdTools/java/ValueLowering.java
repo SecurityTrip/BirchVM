@@ -1,4 +1,5 @@
 import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Label;
 
 import static org.objectweb.asm.Opcodes.*;
 
@@ -22,6 +23,7 @@ final class ValueLowering extends MethodVisitor {
 
     @Override public void visitInsn(int op) {
         switch (op) {
+            case ACONST_NULL -> mv.visitInsn(ICONST_0);
             case ARETURN -> mv.visitInsn(IRETURN);
             case ARRAYLENGTH -> value("size", "(I)I");
             case IALOAD -> value("getInt", "(II)I");
@@ -30,6 +32,16 @@ final class ValueLowering extends MethodVisitor {
             case BASTORE -> value("putByte", "(III)V");
             default -> mv.visitInsn(op);
         }
+    }
+
+    @Override public void visitJumpInsn(int op, Label target) {
+        mv.visitJumpInsn(switch (op) {
+            case IFNULL -> IFEQ;
+            case IFNONNULL -> IFNE;
+            case IF_ACMPEQ -> IF_ICMPEQ;
+            case IF_ACMPNE -> IF_ICMPNE;
+            default -> op;
+        }, target);
     }
 
     @Override public void visitLdcInsn(Object literal) {
@@ -59,6 +71,10 @@ final class ValueLowering extends MethodVisitor {
     @Override public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
         String method = owner + "." + name + desc;
         switch (method) {
+            case "dev/birchvm/hardware/Heap.collect()V" -> value("collect", "()V");
+            case "dev/birchvm/hardware/Heap.collections()I" -> value("collections", "()I");
+            case "dev/birchvm/hardware/Heap.objects()I" -> value("objects", "()I");
+            case "dev/birchvm/hardware/Heap.freeCells()I" -> value("freeCells", "()I");
             case "java/lang/StringBuilder.<init>()V" -> mv.visitInsn(POP);
             case "java/lang/StringBuilder.append(I)Ljava/lang/StringBuilder;" -> value("appendInt", "(II)I");
             case "java/lang/StringBuilder.append(Z)Ljava/lang/StringBuilder;" -> value("appendBool", "(II)I");

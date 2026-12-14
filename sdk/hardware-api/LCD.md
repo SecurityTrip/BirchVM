@@ -75,5 +75,6 @@ Reproduce the byte-by-byte trace checks with the unmodified examples.
 .\gradlew.bat myPack -Papp=LcdControls
 .\gradlew.bat myPack -Papp=Calls
 .\gradlew.bat myPack -Papp=Values
+.\gradlew.bat myPack -Papp=Objects
 python tests/check_lcd.py
 ```
