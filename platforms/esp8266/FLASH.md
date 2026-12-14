@@ -138,6 +138,33 @@ python tests/check_lcd.py
 Each flash command replaces the previous demo. The offline test verifies
 all 228 LCD and 260 control demo writes, including the enable pulses and delay positions.
 
+## Wi-Fi station with LCD on Windows
+
+[WifiDemo.kt](../../examples/blink/src/main/kotlin/wifi/WifiDemo.kt) joins a
+2.4 GHz network and displays the IPv4 lease. Use a known, trusted board
+with the same USB connection and LCD as above. Upload a non-network demo
+first to pin the board MAC. In PowerShell from the repository root run
+
+```powershell
+powershell.exe -NoProfile -File .\platforms\esp8266\wifi.ps1
+.\gradlew.bat preview -Papp=Wifi
+.\gradlew.bat flash -Papp=Wifi -Pport=COM3
+```
+
+The prompt saves the SSID and a Windows-protected password under
+.birchvm/wifi.xml for the current account. The password is sent in plaintext
+over the physical serial link after the boot banner and configuration request.
+Use trusted hardware only. The board identifier and application ID are
+consistency checks, not cryptographic authentication. The firmware keeps
+the station credentials in RAM and disables SDK configuration writes.
+After power loss rerun the flash command to provision again. Identical
+firmware skips the write. Delete wifi.xml to remove the saved local profile.
+
+The preview uses a simulated address. On the board look for WIFI CONNECTED
+with an IP address and signal strength in build/esp8266/flash/boot.log.
+A DHCP lease alone does not establish internet connectivity.
+The Wi-Fi example opens no network services and sends no application packets.
+
 ## Optional peripherals
 
 Use the [Java bindings](../../sdk/hardware-api/src/main/java/dev/birchvm/hardware)

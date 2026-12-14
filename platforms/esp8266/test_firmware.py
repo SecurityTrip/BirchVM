@@ -87,6 +87,34 @@ class InstallTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             firmware.network_config()
 
+    def test_wifi_frame(self):
+        frame = firmware.wifi_frame("ap", "test1234")
+        self.assertEqual(frame, b"BW\x02\x08aptest1234")
+        for name, key in [("", "test1234"), ("a", "short"), ("a" * 33, "test1234"),
+                          ("a", "K" * 64), ("a\0b", "test1234")]:
+            with self.assertRaises(ValueError):
+                firmware.wifi_frame(name, key)
+
+    def test_wifi_only_after_matching_request(self):
+        (self.root / "board.txt").write_text("010203040506")
+        serial = self.esp._port
+        serial.read.side_effect = [
+            b"BIRCHVM FLASH abc\r\nWIFI CONFIG wrong\r\n",
+            b"WIFI CONFIG a", b"bc\r\n", b"WIFI CONFIG abc\r\n",
+            b"WIFI CONNECTED IP=192.0.2.1 RSSI=-60 dBm\r\nBIRCHVM OK\r\n",
+        ]
+        frame = firmware.wifi_frame("ap", "test1234")
+        firmware.install("test", b"firmware", "abc", frame)
+        serial.write.assert_called_once_with(frame)
+        self.assertNotIn(b"test1234", (self.root / "boot.log").read_bytes())
+
+    def test_offline_is_not_success(self):
+        (self.root / "board.txt").write_text("010203040506")
+        self.esp._port.read.return_value = b"BIRCHVM FLASH abc\r\nWIFI OFFLINE\r\nBIRCHVM OK\r\n"
+        with self.assertRaises(SystemExit):
+            firmware.install("test", b"firmware", "abc", b"test")
+        self.esp._port.write.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

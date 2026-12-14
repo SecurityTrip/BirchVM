@@ -21,6 +21,8 @@ jobs:
         shell: bash
       - run: bash gradlew :examples:blink:preview -Papp=Scan
         shell: bash
+      - run: bash gradlew :examples:blink:preview -Papp=Wifi
+        shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=Lcd
         shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=LcdControls

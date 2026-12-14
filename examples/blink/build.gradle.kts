@@ -42,11 +42,12 @@ val selectedApp = providers.gradleProperty("app").getOrElse("MyBlink")
 val entryClass = when (selectedApp) {
     "MyBlink" -> "mine/MyBlinkKt.class"
     "Fade" -> "fade/FadeKt.class"
+    "Wifi" -> "wifi/WifiDemoKt.class"
     "Scan" -> "scan/ScanKt.class"
     "Lcd" -> "lcd/LcdKt.class"
     "LcdControls" -> "controls/LcdControlsKt.class"
     "Backlight" -> "backlight/BacklightKt.class"
-    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Fade, Scan, Lcd, LcdControls or Backlight.")
+    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink, Wifi, Fade, Scan, Lcd, LcdControls or Backlight.")
 }
 val lcdTools = sourceSets.create("lcdTools") {
     java.srcDir("../../sdk/hardware-api/src/lcdTools/java")

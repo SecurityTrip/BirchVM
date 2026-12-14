@@ -10,9 +10,11 @@ static uint32_t bvm_crc32(const uint8_t *p, unsigned n) {
 static unsigned bvm_be16(const uint8_t *p) { return ((unsigned)p[0] << 8) | p[1]; }
 static int run(void) {
     unsigned end = sizeof(image) - 4;
-    if (sizeof(image) < 17 || sizeof(image) > 4112 || bvm_be16(image) != 0x4256 ||
+    if (sizeof(image) < 17) return 0;
+    unsigned imports = image[10] | ((unsigned)image[11] << 8);
+    if (sizeof(image) > 4112 || bvm_be16(image) != 0x4256 ||
         bvm_be16(image + 2) != 0x4d31 || bvm_be16(image + 4) != 0x0101 ||
-        image[6] > 16 || image[7] > 16 || image[11] || image[10] > IMPORT_MASK ||
+        image[6] > 16 || image[7] > 16 || (imports & ~IMPORT_MASK) ||
         bvm_be16(image + 8) != end - 12 ||
         bvm_crc32(image, end) != ((uint32_t)bvm_be16(image + end) << 16 | bvm_be16(image + end + 2))) return 0;
     const uint8_t *code = image + 12;
@@ -88,7 +90,19 @@ static int run(void) {
             if (pc + 2 > len) return 0;
             unsigned id = bvm_be16(code + pc);
             pc += 2;
-            if (id < 1 || id > 8 || !(image[10] & (1u << (id - 1)))) return 0;
+            if (id < 1 || id > 10 || !(imports & (1u << (id - 1)))) return 0;
+#ifdef BIRCH_SERIAL_WIFI
+            if (id == 9) {
+                if (sp >= image[7]) return 0;
+                stack[sp++] = join_network();
+                continue;
+            }
+            if (id == 10) {
+                if (!sp || (unsigned)stack[sp-1] > 3 || !has_ip) return 0;
+                stack[sp-1] = station_ip[stack[sp-1]];
+                continue;
+            }
+#endif
             int args = (id == 1 || id == 4 || id == 5) ? 2 : (id == 6 || id == 8 ? 0 : 1);
             if (sp < args) return 0;
             sp -= args;

@@ -20,6 +20,37 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def wifi_frame(ssid, key):
+    name = ssid.encode("utf-8")
+    secret = key.encode("utf-8")
+    if not 1 <= len(name) <= 32 or not 8 <= len(secret) <= 63 or 0 in name + secret:
+        raise ValueError("Check Wi-Fi name and password byte lengths")
+    return b"BW" + bytes([len(name), len(secret)]) + name + secret
+
+
+def local_wifi():
+    if os.name != "nt" or not (LOCAL / "wifi.xml").is_file():
+        raise SystemExit("Run platforms/esp8266/wifi.ps1 in Windows PowerShell first.")
+    # Keep secrets out of command arguments, compiler inputs and build logs.
+    script = """
+    $ErrorActionPreference = 'Stop'
+    $env:PSModulePath = Join-Path $PSHOME 'Modules'
+    $c = Import-Clixml -LiteralPath '.birchvm/wifi.xml'
+    $data = @($c.UserName, $c.GetNetworkCredential().Password) | ConvertTo-Json -Compress
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    [Console]::Write($data)
+    """
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                            cwd=ROOT, capture_output=True)
+    try:
+        if result.returncode:
+            raise ValueError()
+        name, key = json.loads(result.stdout)
+        return wifi_frame(name, key)
+    except (ValueError, TypeError, AttributeError):
+        raise SystemExit("Unable to load Wi-Fi settings. Run wifi.ps1 again.") from None
+
+
 def network_config():
     config = json.loads((LOCAL / "network.json").read_text(encoding="utf-8"))
     addr = ipaddress.IPv4Address(config["ip"])
@@ -48,6 +79,10 @@ def prepare(path):
         raise SystemExit("Simulation failed. Flash was not modified.")
     app_id = digest(data)[:16]
     header = f'#define APP_ID "{app_id}"\n'
+    if data[11] & 3:
+        if data[10] & 0x60:
+            raise SystemExit("Do not mix USB Wi-Fi and embedded network settings.")
+        header += "#define BIRCH_SERIAL_WIFI\n"
     if data[10] & 0x60:
         header += network_config() + "\n"
     header += "static const unsigned char image[]={" + ",".join(map(str, data)) + "};\n"
@@ -96,7 +131,7 @@ def backup(esp, mac):
     print(f"Original firmware preserved in {path}")
 
 
-def install(port, firmware, app_id):
+def install(port, firmware, app_id, wifi=None):
     import esptool
     try:
         device = esptool.detect_chip(port=port, baud=115200)
@@ -117,6 +152,8 @@ def install(port, firmware, app_id):
             raise ValueError("Board changed. Check the port and .birchvm/board.txt")
         esp = esptool.run_stub(rom)
         try:
+            if wifi and not expected.exists():
+                raise ValueError("Pin your board with a non-network upload before provisioning")
             esptool.attach_flash(esp)
             if ((esp.flash_id() >> 16) & 255) != 22:
                 raise ValueError("Expected 4 MiB flash")
@@ -137,11 +174,16 @@ def install(port, firmware, app_id):
             esp.hard_reset()
         serial = esp._port
         serial.timeout = 0.2
-        deadline = time.monotonic() + 26
+        deadline = time.monotonic() + (35 if wifi else 26)
         banner = f"BIRCHVM FLASH {app_id}".encode()
+        request = f"WIFI CONFIG {app_id}\r\n".encode()
+        sent = False
         log = bytearray()
         while time.monotonic() < deadline and len(log) < 65536:
             log.extend(serial.read(128))
+            if wifi and not sent and banner in log and request in log[log.index(banner):]:
+                sent = True
+                serial.write(wifi)
             if banner in log and (b"BIRCHVM OK" in log or b"BIRCHVM ERROR" in log):
                 break
         (OUT / "boot.log").write_bytes(log)
@@ -151,6 +193,8 @@ def install(port, firmware, app_id):
             print(log[start:].decode("ascii", "backslashreplace"))
         if banner not in log or b"BIRCHVM OK" not in log or b"BIRCHVM ERROR" in log:
             raise RuntimeError("Flash written but application start could not be confirmed")
+        if wifi and (not sent or b"WIFI CONNECTED IP=" not in log[start:]):
+            raise SystemExit("Firmware started but Wi-Fi connection was not confirmed.")
 
 
 if __name__ == "__main__":
@@ -160,4 +204,5 @@ if __name__ == "__main__":
     options = parser.parse_args()
     binary, identifier = build(options.image)
     if options.port:
-        install(options.port, binary, identifier)
+        settings = local_wifi() if (OUT / "app.bvm").read_bytes()[11] & 1 else None
+        install(options.port, binary, identifier, settings)

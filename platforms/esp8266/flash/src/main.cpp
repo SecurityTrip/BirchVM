@@ -4,7 +4,54 @@
 #include <WiFiUdp.h>
 #include "application.h"
 
-#define IMPORT_MASK 255
+#ifdef BIRCH_SERIAL_WIFI
+#define IMPORT_MASK 1023u
+static IPAddress station_ip;
+static bool has_ip;
+static bool provisioned;
+
+static bool read_network() {
+    Serial.println("WIFI CONFIG " APP_ID);
+    Serial.setTimeout(5000);
+    uint8_t header[4];
+    if (Serial.readBytes(header, sizeof header) != sizeof header ||
+        header[0] != 'B' || header[1] != 'W' || header[2] < 1 || header[2] > 32 ||
+        header[3] < 8 || header[3] > 63) return false;
+    char ssid[33] = {}, key[64] = {};
+    if (Serial.readBytes(ssid, header[2]) != header[2] ||
+        Serial.readBytes(key, header[3]) != header[3]) return false;
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid, key);
+    return true;
+}
+
+static int join_network() {
+    has_ip = false;
+    if (!provisioned) {
+        provisioned = read_network();
+        if (!provisioned) {
+            Serial.println("WIFI CONFIG MISSING");
+            return 0;
+        }
+    } else if (WiFi.status() != WL_CONNECTED) {
+        WiFi.reconnect();
+    }
+    for (int i = 0; i < 150; ++i) {
+        if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
+            station_ip = WiFi.localIP();
+            has_ip = true;
+            Serial.printf("WIFI CONNECTED IP=%s RSSI=%d dBm\r\n",
+                          station_ip.toString().c_str(), (int)WiFi.RSSI());
+            return 1;
+        }
+        delay(100);
+    }
+    Serial.printf("WIFI OFFLINE status=%d\r\n", (int)WiFi.status());
+    return 0;
+}
+#else
+#define IMPORT_MASK 255u
+#endif
 static void service_vm() { yield(); }
 
 static void start_bus() {
