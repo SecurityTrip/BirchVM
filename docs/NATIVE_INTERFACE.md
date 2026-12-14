@@ -14,9 +14,12 @@ The BVM1 linker recognizes these static methods in dev/birchvm/hardware.
 | 8 | I2c.scan()V | Probe 0x08 through 0x77 at 100 kHz and log ACKs on UART |
 | 9 | Wifi.join()I | Receive station settings via USB, return 1 for an IPv4 lease or 0 on timeout |
 | 10 | Wifi.ipOctet(I)I | Return address byte 0 through 3 after a successful join |
+| 11 | Panel.read(I)I | Read event (-1), brightness percentage (-2), or LCD character (0 through 31) |
 
 The ESP8266 RAM probe supports IDs 1 through 3. The [Flash build](../platforms/esp8266/FLASH.md)
-implements all ten. Use either the USB station profile (9 and 10) or the
+implements all eleven. Panel.read requires Wifi.join in the Flash build.
+Events 0, 1 and 2 select startup, LED and LCD updates respectively.
+The simulator exercises startup only. Use either the USB station profile (9 through 11) or the
 embedded network profile (6 and 7) in one application. The simulator uses
 192.0.2.123 for a successful simulated join.
 The simulator does not touch physical devices or open network sockets.

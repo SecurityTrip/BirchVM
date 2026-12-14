@@ -65,6 +65,13 @@ impl Platform for Desktop {
             .copied()
             .ok_or(Error::Platform)
     }
+    fn panel(&mut self, index: i32) -> Result<u8> {
+        match index {
+            -1 | -2 => Ok(0),
+            0..=31 if self.connected => Ok(b"PIN 000000      192.0.2.123     "[index as usize]),
+            _ => Err(Error::Platform),
+        }
+    }
     fn udp(&mut self, byte: i32) -> Result<()> {
         if !self.connected || u8::try_from(byte).is_err() {
             return Err(Error::Platform);

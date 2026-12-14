@@ -16,6 +16,7 @@ const UDP: usize = 7;
 const SCAN: usize = 8;
 const JOIN: usize = 9;
 const IP: usize = 10;
+const PANEL: usize = 11;
 
 /// Native calls available to the bounded integer profile.
 pub trait Platform {
@@ -38,6 +39,9 @@ pub trait Platform {
         Err(Platform)
     }
     fn ip_octet(&mut self, _index: i32) -> Result<u8> {
+        Err(Platform)
+    }
+    fn panel(&mut self, _index: i32) -> Result<u8> {
         Err(Platform)
     }
     fn udp(&mut self, _byte: i32) -> Result<()> {
@@ -96,6 +100,7 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
                 (b"dev/birchvm/hardware/Wifi", b"connect", b"()V") => WIFI,
                 (b"dev/birchvm/hardware/Wifi", b"join", b"()I") => JOIN,
                 (b"dev/birchvm/hardware/Wifi", b"ipOctet", b"(I)I") => IP,
+                (b"dev/birchvm/hardware/Panel", b"read", b"(I)I") => PANEL,
                 (b"dev/birchvm/hardware/Udp", b"send", b"(I)V") => UDP,
                 _ => return Err(ExternalCall),
             };
@@ -122,7 +127,7 @@ impl<'a> Image<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
         if !(17..=MAX_IMAGE).contains(&bytes.len())
             || &bytes[..6] != b"BVM1\x01\x01"
-            || bytes[11] & !3 != 0
+            || bytes[11] & !7 != 0
             || bytes[6] > 16
             || bytes[7] > 16
         {
@@ -162,7 +167,7 @@ impl<'a> Image<'a> {
                     0x36 | 0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
                     0x60 | 0x64 | 0x68 | 0x6c | 0x7e => (2, 1),
-                    0xb8 if (GPIO..=IP).contains(&op.arg) => {
+                    0xb8 if (GPIO..=PANEL).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
                         (
                             match op.arg {
@@ -170,7 +175,7 @@ impl<'a> Image<'a> {
                                 WIFI | SCAN | JOIN => 0,
                                 _ => 1,
                             },
-                            u8::from(matches!(op.arg, JOIN | IP)),
+                            u8::from(matches!(op.arg, JOIN | IP | PANEL)),
                         )
                     }
                     byte => return Err(UnsupportedOpcode { pc, byte }),
@@ -291,6 +296,7 @@ impl<'a> Image<'a> {
                     s[sp] = i32::from(platform.join()?);
                     sp += 1;
                 }
+                0xb8 if a == PANEL => s[sp - 1] = i32::from(platform.panel(s[sp - 1])?),
                 0xb8 if a == IP => s[sp - 1] = i32::from(platform.ip_octet(s[sp - 1])?),
                 0xb8 if a == WIFI => platform.wifi()?,
                 0xb8 if a == SCAN => platform.scan()?,

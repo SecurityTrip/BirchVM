@@ -21,4 +21,17 @@ public class Hardware {
     public static void invalidIndex() {
         if (Wifi.join() == 1) Uart.write(Wifi.ipOctet(4));
     }
+
+    public static void panel() {
+        Uart.write(Panel.read(Panel.EVENT));
+        Uart.write(Panel.read(Panel.BRIGHTNESS));
+        if (Wifi.join() == 1) {
+            Uart.write(Panel.read(0));
+            Uart.write(Panel.read(31));
+        }
+    }
+
+    public static void invalidPanel() {
+        if (Wifi.join() == 1) Uart.write(Panel.read(32));
+    }
 }
