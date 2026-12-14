@@ -17,3 +17,5 @@ SECTIONS {
     ASSERT(SIZEOF(.bss) == 0, "RAM probe must initialize all state explicitly")
 }
 PROVIDE(ets_delay_us = 0x40002ecc);
+/* ESP8266 SDK eagle.rom.addr.v6.ld, signed division for idiv and irem. */
+PROVIDE(__divsi3 = 0x4000dc88);

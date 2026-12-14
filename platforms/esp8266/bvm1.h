@@ -12,111 +12,199 @@ static int execute_image(const uint8_t *image, unsigned size) {
     if (size < 17 || size > 4112) return 0;
     unsigned end = size - 4;
     unsigned imports = image[10] | ((unsigned)image[11] << 8);
-    if (bvm_be16(image) != 0x4256 ||
-        bvm_be16(image + 2) != 0x4d31 || bvm_be16(image + 4) != 0x0101 ||
-        image[6] > 16 || image[7] > 16 || (imports & ~IMPORT_MASK) ||
+    if (bvm_be16(image) != 0x4256 || bvm_be16(image + 2) != 0x4d31 ||
+        image[4] != 1 || (imports & ~IMPORT_MASK) ||
         bvm_be16(image + 8) != end - 12 ||
         bvm_crc32(image, end) != ((uint32_t)bvm_be16(image + end) << 16 | bvm_be16(image + end + 2))) return 0;
-    const uint8_t *code = image + 12;
-    int len = (int)end - 12;
-    int32_t stack[16], locals[16];
-    int sp = 0, pc = 0;
-    unsigned init = 0, remaining_ms = 10000;
+
+    struct Method {
+        const uint8_t *code;
+        int length;
+        uint8_t locals, stack, args, result;
+    } methods[32];
+    unsigned count = image[6];
+    if (image[5] == 1) {
+        if (image[6] > 16 || image[7] > 16) return 0;
+        methods[0].code = image + 12;
+        methods[0].length = (int)end - 12;
+        methods[0].locals = image[6];
+        methods[0].stack = image[7];
+        methods[0].args = methods[0].result = 0;
+    } else {
+        unsigned base = 12 + count * 6, from = 0;
+        if (image[5] != 2 || image[7] || !count || count > 32 || base >= end) return 0;
+        for (unsigned i = 0; i < count; ++i) {
+            const uint8_t *row = image + 12 + i * 6;
+            unsigned to = bvm_be16(row);
+            if (to <= from || to > end - base || row[2] > 16 || row[3] > 16 ||
+                row[4] > row[2] || row[5] > 1 || (!i && (row[4] || row[5]))) return 0;
+            methods[i].code = image + base + from;
+            methods[i].length = (int)(to - from);
+            methods[i].locals = row[2];
+            methods[i].stack = row[3];
+            methods[i].args = row[4];
+            methods[i].result = row[5];
+            from = to;
+        }
+        if (from != end - base) return 0;
+    }
+
+    struct Frame {
+        int32_t stack[16], locals[16];
+        int pc, sp;
+        unsigned init;
+        const struct Method *method;
+    };
+    // Flash callbacks run synchronously. Keep guest frames off the SDK stack.
+#ifdef ARDUINO
+    static
+#endif
+    struct Frame frames[16];
+    unsigned depth = 0, remaining_ms = 10000;
+    int32_t lcd[5] = {0, 0, 0, 0, 0};
+    frames[0].method = methods;
+    frames[0].pc = frames[0].sp = frames[0].init = 0;
     for (unsigned budget = 100000; budget; --budget) {
         if ((budget & 255) == 0) service_vm();
-        if (pc < 0 || pc >= len) return 0;
-        int start = pc, op = code[pc++];
+        struct Frame *f = &frames[depth];
+        const struct Method *m = f->method;
+        const uint8_t *code = m->code;
+        int len = m->length;
+        int32_t *stack = f->stack, *locals = f->locals;
+        if (f->pc < 0 || f->pc >= len) return 0;
+        int start = f->pc, op = code[f->pc++];
         if (op == 0) continue;
-        if (op == 0xb1) return 1;
+        if (op == 0xb1 || op == 0xac) {
+            if (m->result != (op == 0xac) || f->sp != m->result) return 0;
+            if (!depth) return 1;
+            struct Frame *caller = &frames[--depth];
+            if (m->result) {
+                if (caller->sp >= caller->method->stack) return 0;
+                caller->stack[caller->sp++] = stack[0];
+            }
+            continue;
+        }
+        if (op == 0x57 || op == 0x74) {
+            if (!f->sp) return 0;
+            if (op == 0x57) --f->sp;
+            else stack[f->sp-1] = 0u - (uint32_t)stack[f->sp-1];
+            continue;
+        }
         if (op == 0x15 || op == 0x36) {
-            if (pc >= len) return 0;
-            unsigned i = code[pc++];
-            if (i >= image[6]) return 0;
+            if (f->pc >= len) return 0;
+            unsigned i = code[f->pc++];
+            if (i >= m->locals) return 0;
             if (op == 0x15) {
-                if (sp >= image[7] || !(init & (1u << i))) return 0;
-                stack[sp++] = locals[i];
+                if (f->sp >= m->stack || !(f->init & (1u << i))) return 0;
+                stack[f->sp++] = locals[i];
             } else {
-                if (!sp) return 0;
-                locals[i] = stack[--sp];
-                init |= 1u << i;
+                if (!f->sp) return 0;
+                locals[i] = stack[--f->sp];
+                f->init |= 1u << i;
             }
         } else if ((op >= 2 && op <= 8) || op == 0x10 || op == 0x11 || (op >= 0x1a && op <= 0x1d)) {
-            if (sp >= image[7]) return 0;
-            if (op <= 8) stack[sp++] = op - 3;
+            if (f->sp >= m->stack) return 0;
+            if (op <= 8) stack[f->sp++] = op - 3;
             else if (op == 0x10) {
-                if (pc >= len) return 0;
-                stack[sp++] = (int8_t)code[pc++];
+                if (f->pc >= len) return 0;
+                stack[f->sp++] = (int8_t)code[f->pc++];
             } else if (op == 0x11) {
-                if (pc + 2 > len) return 0;
-                stack[sp++] = (int16_t)bvm_be16(code + pc);
-                pc += 2;
+                if (f->pc + 2 > len) return 0;
+                stack[f->sp++] = (int16_t)bvm_be16(code + f->pc);
+                f->pc += 2;
             } else {
                 unsigned i = (unsigned)op - 0x1a;
-                if (i >= image[6] || !(init & (1u << i))) return 0;
-                stack[sp++] = locals[i];
+                if (i >= m->locals || !(f->init & (1u << i))) return 0;
+                stack[f->sp++] = locals[i];
             }
         } else if (op >= 0x3b && op <= 0x3e) {
             unsigned i = (unsigned)op - 0x3b;
-            if (i >= image[6] || !sp) return 0;
-            locals[i] = stack[--sp];
-            init |= 1u << i;
+            if (i >= m->locals || !f->sp) return 0;
+            locals[i] = stack[--f->sp];
+            f->init |= 1u << i;
         } else if (op == 0x84) {
-            if (pc + 2 > len) return 0;
-            unsigned i = code[pc++];
-            if (i >= image[6] || !(init & (1u << i))) return 0;
-            locals[i] = (uint32_t)locals[i] + (int8_t)code[pc++];
-        } else if (op == 0x6c || op == 0x7e) {
-            if (sp < 2) return 0;
-            int32_t b = stack[--sp], a = stack[sp - 1];
-            if (op == 0x7e) stack[sp - 1] = a & b;
+            if (f->pc + 2 > len) return 0;
+            unsigned i = code[f->pc++];
+            if (i >= m->locals || !(f->init & (1u << i))) return 0;
+            locals[i] = (uint32_t)locals[i] + (int8_t)code[f->pc++];
+        } else if (op == 0x6c || op == 0x70 || op == 0x7e) {
+            if (f->sp < 2) return 0;
+            int32_t b = stack[--f->sp], a = stack[f->sp - 1];
+            if (op == 0x7e) stack[f->sp - 1] = a & b;
             else if (!b) return 0;
-            else stack[sp - 1] = a == INT32_MIN && b == -1 ? a : a / b;
+            else if (op == 0x70) stack[f->sp - 1] = b == -1 ? 0 : a % b;
+            else stack[f->sp - 1] = a == INT32_MIN && b == -1 ? a : a / b;
         } else if (op == 0x60 || op == 0x64 || op == 0x68) {
-            if (sp < 2) return 0;
-            uint32_t b = stack[--sp], a = stack[sp - 1];
-            stack[sp - 1] = op == 0x60 ? a + b : op == 0x64 ? a - b : a * b;
+            if (f->sp < 2) return 0;
+            uint32_t b = stack[--f->sp], a = stack[f->sp - 1];
+            stack[f->sp - 1] = op == 0x60 ? a + b : op == 0x64 ? a - b : a * b;
         } else if (op >= 0x99 && op <= 0xa7) {
-            if (pc + 2 > len) return 0;
-            int destination = start + (int16_t)bvm_be16(code + pc);
-            pc += 2;
-            if (op == 0xa7) { pc = destination; continue; }
-            if (sp < (op >= 0x9f ? 2 : 1)) return 0;
-            int32_t b = op >= 0x9f ? stack[--sp] : 0;
-            int32_t a = stack[--sp];
+            if (f->pc + 2 > len) return 0;
+            int destination = start + (int16_t)bvm_be16(code + f->pc);
+            f->pc += 2;
+            if (op == 0xa7) { f->pc = destination; continue; }
+            if (f->sp < (op >= 0x9f ? 2 : 1)) return 0;
+            int32_t b = op >= 0x9f ? stack[--f->sp] : 0;
+            int32_t a = stack[--f->sp];
             int cond = op >= 0x9f ? op - 0x9f : op - 0x99;
             if (cond == 0 ? a == b : cond == 1 ? a != b : cond == 2 ? a < b :
-                cond == 3 ? a >= b : cond == 4 ? a > b : a <= b) pc = destination;
+                cond == 3 ? a >= b : cond == 4 ? a > b : a <= b) f->pc = destination;
+        } else if (op == 0xb2 || op == 0xb3) {
+            if (image[5] != 2 || f->pc + 2 > len) return 0;
+            unsigned field = bvm_be16(code + f->pc);
+            f->pc += 2;
+            if (field >= 5) return 0;
+            if (op == 0xb2) {
+                if (f->sp >= m->stack) return 0;
+                stack[f->sp++] = lcd[field];
+            } else {
+                if (!f->sp) return 0;
+                lcd[field] = stack[--f->sp];
+            }
         } else if (op == 0xb8) {
-            if (pc + 2 > len) return 0;
-            unsigned id = bvm_be16(code + pc);
-            pc += 2;
+            if (f->pc + 2 > len) return 0;
+            unsigned id = bvm_be16(code + f->pc);
+            f->pc += 2;
+            if (id >= 0x8000) {
+                unsigned index = id - 0x8000;
+                if (image[5] != 2 || index >= count || depth == 15) return 0;
+                const struct Method *target = &methods[index];
+                if (f->sp < target->args || f->sp - target->args + target->result > m->stack) return 0;
+                f->sp -= target->args;
+                struct Frame *child = &frames[++depth];
+                child->method = target;
+                child->pc = child->sp = 0;
+                child->init = (1u << target->args) - 1;
+                for (unsigned i = 0; i < target->args; ++i) child->locals[i] = stack[f->sp + i];
+                continue;
+            }
             if (id < 1 || id > 11 || !(imports & (1u << (id - 1)))) return 0;
 #ifdef BIRCH_PANEL
             if (id == 11) {
-                if (!sp) return 0;
-                int value = panel_read(stack[sp-1]);
+                if (!f->sp) return 0;
+                int value = panel_read(stack[f->sp-1]);
                 if (value < 0) return 0;
-                stack[sp-1] = value;
+                stack[f->sp-1] = value;
                 continue;
             }
 #endif
 #ifdef BIRCH_SERIAL_WIFI
             if (id == 9) {
-                if (sp >= image[7]) return 0;
-                stack[sp++] = join_network();
+                if (f->sp >= m->stack) return 0;
+                stack[f->sp++] = join_network();
                 continue;
             }
             if (id == 10) {
-                if (!sp || (unsigned)stack[sp-1] > 3 || !has_ip) return 0;
-                stack[sp-1] = station_ip[stack[sp-1]];
+                if (!f->sp || (unsigned)stack[f->sp-1] > 3 || !has_ip) return 0;
+                stack[f->sp-1] = station_ip[stack[f->sp-1]];
                 continue;
             }
 #endif
             int args = (id == 1 || id == 4 || id == 5) ? 2 : (id == 6 || id == 8 ? 0 : 1);
-            if (sp < args) return 0;
-            sp -= args;
-            int32_t first = args ? stack[sp] : 0;
-            int32_t second = args == 2 ? stack[sp + 1] : 0;
+            if (f->sp < args) return 0;
+            f->sp -= args;
+            int32_t first = args ? stack[f->sp] : 0;
+            int32_t second = args == 2 ? stack[f->sp + 1] : 0;
             if (id == 2) {
                 if (first < 0 || (unsigned)first > remaining_ms) return 0;
                 remaining_ms -= first;
