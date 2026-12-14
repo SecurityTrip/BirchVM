@@ -37,12 +37,18 @@ tasks.register<Exec>("simulate") {
     commandLine("cargo", "run", "--quiet", "--locked", "--", "simulate", image.get().asFile)
 }
 
-val myImage = layout.buildDirectory.file("MyBlink.bvm")
+val selectedApp = providers.gradleProperty("app").getOrElse("MyBlink")
+val entryClass = when (selectedApp) {
+    "MyBlink" -> "mine/MyBlinkKt.class"
+    "Fade" -> "fade/FadeKt.class"
+    else -> throw GradleException("Unknown -Papp=$selectedApp. Choose MyBlink or Fade.")
+}
+val myImage = layout.buildDirectory.file("$selectedApp.bvm")
 val myPack = tasks.register<Exec>("myPack") {
     dependsOn("classes")
     workingDir = rootDir
     commandLine("cargo", "run", "--quiet", "--locked", "--", "build",
-        layout.buildDirectory.file("classes/kotlin/main/mine/MyBlinkKt.class").get().asFile,
+        layout.buildDirectory.file("classes/kotlin/main/$entryClass").get().asFile,
         "--method", "main", "--output", myImage.get().asFile)
 }
 

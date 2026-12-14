@@ -17,6 +17,8 @@ jobs:
           cache: gradle
       - run: bash gradlew build :examples:blink:simulate :examples:blink:preview
         shell: bash
+      - run: bash gradlew :examples:blink:preview -Papp=Fade
+        shell: bash
       - run: python platforms/esp8266/test_firmware.py
       - run: cargo build --workspace --locked --release
       - run: cargo doc --workspace --locked --no-deps

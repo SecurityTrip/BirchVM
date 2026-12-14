@@ -12,7 +12,7 @@ fixture exercises the original calculation. No JDK is used by the native CLI.
 | Windows x86-64 | Gradle and Cargo tests, native release CLI |
 | Linux x86-64, macOS ARM64, wasm32-unknown-unknown | Rust core cross-build only |
 | thumbv6m-none-eabi | Rust core release cross-build only |
-| ESP-12E (ESP8266) | BVM1 RAM and Flash, cold boot, LED blink and UART readback |
+| ESP-12E (ESP8266) | BVM1 RAM and Flash, cold boot, LED blink, PWM fade and UART readback |
 | ESP32-S3, RP2040, RP2350, STM32 | No board port or physical tests |
 
 See [hardware evidence](HARDWARE_SUPPORT.md) for the distinction between the two engines.

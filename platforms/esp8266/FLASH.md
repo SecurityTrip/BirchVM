@@ -76,6 +76,21 @@ overwrites the whole Flash including subsequent changes.
 .\build\esp-env\Scripts\python.exe -m esptool --chip esp8266 --port COM3 write-flash 0 BACKUP.bin
 ```
 
+## Fade the onboard LED
+
+[Fade.kt](../../examples/blink/src/main/kotlin/fade/Fade.kt) uses GPIO2 PWM.
+On the active-low LED, duty 255 turns it off and duty 0 sets full brightness.
+The program changes duty by 3 every 15 ms, reverses direction after 1275 ms
+and pauses in the dark for 450 ms. The nominal cycle lasts 3000 ms.
+
+```powershell
+.\gradlew.bat preview -Papp=Fade
+.\gradlew.bat flash -Papp=Fade -Pport=COM3
+```
+
+The app selection applies to one command. To return to MyBlink, run
+` .\gradlew.bat flash -Pport=COM3 `. Only the selected image goes into Flash.
+
 ## Optional peripherals
 
 Use the [Java bindings](../../sdk/hardware-api/src/main/java/dev/birchvm/hardware)

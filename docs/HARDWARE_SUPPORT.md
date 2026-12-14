@@ -32,9 +32,18 @@ were 150 and 850 ms. Precise timing was not measured.
 
 The separate Hardware fixture exercised PWM, byte UART, I2C, Wi-Fi station
 and outbound UDP in the simulator. The network firmware compiled with dummy
-configuration and was not deployed. Physical bus operations, PWM and packet
+configuration and was not deployed. Physical I2C bus operations and packet
 delivery remain untested. The Flash port uses the same integer interpreter
 as the RAM probe. The full Rust VM has not run on this board.
+
+## ESP-12E PWM, 2026-12-14
+
+The [Fade example](../examples/blink/src/main/kotlin/fade/Fade.kt) generated
+171 GPIO2 PWM writes in the simulator, with a 3000 ms nominal period.
+The host verified all 278752 firmware bytes on COM3. The board reported
+`BIRCHVM FLASH f1adbd59fe1ce6c8` and `BIRCHVM OK` after reset. The operator
+confirmed that the LED gradually brightened and dimmed. PWM frequency and
+duty accuracy were not measured with an instrument.
 
 ## ESP-12E RAM probe, 2026-12-14
 
