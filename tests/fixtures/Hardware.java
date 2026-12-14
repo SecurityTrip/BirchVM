@@ -34,4 +34,19 @@ public class Hardware {
     public static void invalidPanel() {
         if (Wifi.join() == 1) Uart.write(Panel.read(32));
     }
+
+    private static int mix(int a, int b) { return a * 10 + b; }
+    private static int mix(int n) { return mix(n, n + 1); }
+    private static int even(int n) { return n == 0 ? 1 : odd(n - 1); }
+    private static int odd(int n) { return n == 0 ? 0 : even(n - 1); }
+    private static void send(int n) { Uart.write(n); }
+    public static void calls() {
+        int n = 3;
+        mix(n);
+        send(mix(n) + mix(4, 5) + even(10));
+        send(-(-n % 2));
+    }
+    public static void deepest() { send(even(14)); }
+    public static void overflow() { send(even(15)); }
+    public static void recurse() { recurse(); }
 }

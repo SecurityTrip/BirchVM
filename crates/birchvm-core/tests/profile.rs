@@ -309,6 +309,43 @@ fn gc_roots_and_cycles() {
 }
 
 #[test]
+fn embedded_function_calls() {
+    use birchvm_core::{
+        Result,
+        image::{Image, MAX_IMAGE, Platform, link},
+    };
+    #[derive(Default)]
+    struct Output(Vec<i32>);
+    impl Platform for Output {
+        fn write(&mut self, _: i32, _: i32) -> Result<()> {
+            Err(Error::Platform)
+        }
+        fn sleep(&mut self, _: i32) -> Result<()> {
+            Err(Error::Platform)
+        }
+        fn uart(&mut self, n: i32) -> Result<()> {
+            self.0.push(n);
+            Ok(())
+        }
+    }
+    let bytes = fixture("Hardware");
+    let class = Class::parse(&bytes).unwrap();
+    let mut buffer = [0; MAX_IMAGE];
+    let mut run = |method, steps| {
+        let data = link(&class, method, &mut buffer)?;
+        assert_eq!(data[5], 2);
+        let mut output = Output::default();
+        Image::parse(data)?.execute(&mut output, steps)?;
+        Ok(output.0)
+    };
+    assert_eq!(run("calls", 1000), Ok(vec![80, 1]));
+    assert_eq!(run("calls", 20), Err(Error::StepLimit));
+    assert_eq!(run("deepest", 1000), Ok(vec![1]));
+    assert_eq!(run("overflow", 1000), Err(Error::FrameLimit));
+    assert_eq!(run("recurse", 1000), Err(Error::FrameLimit));
+}
+
+#[test]
 fn linked_blink() {
     use birchvm_core::{
         Result,

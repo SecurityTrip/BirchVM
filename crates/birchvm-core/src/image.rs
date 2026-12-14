@@ -1,9 +1,13 @@
-//! BVM1 single-method image for constrained targets.
-//! Linking replaces only the two-byte operands of supported static imports.
+//! BVM1 embedded integer profiles with bounded static calls.
 use crate::{Class, Error::*, Result, class::Reader, decode, heap::Kind};
 
 /// Includes the 12-byte header and CRC trailer.
 pub const MAX_IMAGE: usize = MAX_CODE + HEADER + 4;
+const METHODS: usize = 32;
+const FRAMES: usize = 16;
+const CALL: usize = 0x8000;
+const LCD_FIELDS: [&[u8]; 5] = [b"address", b"light", b"control", b"width", b"height"];
+const ENTRY: usize = 6;
 const HEADER: usize = 12;
 const MAX_CODE: usize = 4096;
 const GPIO: usize = 1;
@@ -68,28 +72,75 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
     {
         return Err(UnsupportedClass);
     }
-    let m = class.method(0, name.as_bytes(), b"()V")?;
-    if m.flags & 8 == 0
-        || !m.handlers.is_empty()
-        || m.returns != Kind::Void
-        || m.code.len() > MAX_CODE
-        || m.stack > 16
-        || m.locals > 16
-    {
-        return Err(Signature);
-    }
-    let n = HEADER + m.code.len();
-    let buf = out.get_mut(..n + 4).ok_or(ImageFormat)?;
-    buf[..HEADER].copy_from_slice(b"BVM1\x01\x01\0\0\0\0\0\0");
-    buf[6] = m.locals as u8;
-    buf[7] = m.stack as u8;
-    buf[8..10].copy_from_slice(&(m.code.len() as u16).to_be_bytes());
-    buf[HEADER..n].copy_from_slice(m.code);
-    let mut r = Reader::new(m.code);
-    while r.pos < m.code.len() {
-        let op = decode::decode(&mut r, 0, |_| {})?;
-        if op.byte == 0xb8 {
+    let main = class.method(0, name.as_bytes(), b"()V")?;
+    let mut methods = [main; METHODS];
+    let mut count = 1;
+    let mut index = 0;
+    let mut calls = false;
+    let mut n = HEADER;
+    let buf = out.get_mut(..HEADER).ok_or(ImageFormat)?;
+    buf.copy_from_slice(b"BVM1\x01\x01\0\0\0\0\0\0");
+    while index < count {
+        let m = methods[index];
+        if m.flags & 8 == 0
+            || !m.handlers.is_empty()
+            || m.code.is_empty()
+            || !matches!(m.returns, Kind::Int | Kind::Void)
+            || m.params.iter().any(|&b| b != b'I')
+            || m.stack > 16
+            || m.locals > 16
+        {
+            return Err(Signature);
+        }
+        let start = n;
+        n += m.code.len();
+        if n > HEADER + MAX_CODE {
+            return Err(ImageFormat);
+        }
+        out.get_mut(start..n)
+            .ok_or(ImageFormat)?
+            .copy_from_slice(m.code);
+        let mut r = Reader::new(m.code);
+        while r.pos < m.code.len() {
+            let op = decode::decode(&mut r, 0, |_| {})?;
+            if matches!(op.byte, 0xb2 | 0xb3) {
+                let field = class.member(op.arg, op.byte)?;
+                if field.owner != b"dev/birchvm/hardware/Lcd" || field.desc != b"I" {
+                    return Err(MissingField);
+                }
+                let id = LCD_FIELDS
+                    .iter()
+                    .position(|&name| name == field.name)
+                    .ok_or(MissingField)?;
+                out[start + r.pos - 2..start + r.pos].copy_from_slice(&(id as u16).to_be_bytes());
+                calls = true;
+                continue;
+            }
+            if op.byte != 0xb8 {
+                continue;
+            }
             let member = class.member(op.arg, op.byte)?;
+            let target = &mut out[start + r.pos - 2..start + r.pos];
+            if member.owner == class.name() {
+                if member.name.starts_with(b"<") {
+                    return Err(Signature);
+                }
+                let callee = class.method(0, member.name, member.desc)?;
+                let slot = if let Some(i) = methods[..count].iter().position(|f| f.id == callee.id)
+                {
+                    i
+                } else {
+                    if count == METHODS {
+                        return Err(MethodLimit);
+                    }
+                    methods[count] = callee;
+                    count += 1;
+                    count - 1
+                };
+                calls = true;
+                target.copy_from_slice(&((CALL | slot) as u16).to_be_bytes());
+                continue;
+            }
             let id = match (member.owner, member.name, member.desc) {
                 (b"dev/birchvm/hardware/Gpio", b"write", b"(II)V") => GPIO,
                 (b"dev/birchvm/hardware/Time", b"sleep", b"(I)V") => SLEEP,
@@ -104,32 +155,70 @@ pub fn link<'a>(class: &Class<'_>, name: &str, out: &'a mut [u8]) -> Result<&'a 
                 (b"dev/birchvm/hardware/Udp", b"send", b"(I)V") => UDP,
                 _ => return Err(ExternalCall),
             };
-            buf[HEADER + r.pos - 2..HEADER + r.pos].copy_from_slice(&(id as u16).to_be_bytes());
-            buf[10 + (id - 1) / 8] |= 1 << ((id - 1) % 8);
+            target.copy_from_slice(&(id as u16).to_be_bytes());
+            out[10 + (id - 1) / 8] |= 1 << ((id - 1) % 8);
         }
+        index += 1;
     }
+    let table = if calls { ENTRY * count } else { 0 };
+    if n + table + 4 > MAX_IMAGE {
+        return Err(ImageFormat);
+    }
+    let buf = out.get_mut(..n + table + 4).ok_or(ImageFormat)?;
+    if calls {
+        buf[5] = 2;
+        buf[6] = count as u8;
+        buf.copy_within(HEADER..n, HEADER + table);
+        let mut end = 0;
+        for (row, m) in buf[HEADER..HEADER + table]
+            .as_chunks_mut::<ENTRY>()
+            .0
+            .iter_mut()
+            .zip(methods)
+        {
+            end += m.code.len();
+            row[..2].copy_from_slice(&(end as u16).to_be_bytes());
+            row[2..].copy_from_slice(&[
+                m.locals as u8,
+                m.stack as u8,
+                m.args as u8,
+                u8::from(m.returns == Kind::Int),
+            ]);
+        }
+        n += table;
+    } else {
+        buf[6] = main.locals as u8;
+        buf[7] = main.stack as u8;
+    }
+    buf[8..10].copy_from_slice(&((n - HEADER) as u16).to_be_bytes());
     let sum = crc(&buf[..n]);
     buf[n..].copy_from_slice(&sum.to_be_bytes());
     Image::parse(buf)?;
     Ok(buf)
 }
 
-/// A validated, borrowed image. No runtime class path is needed.
-pub struct Image<'a> {
+#[derive(Clone, Copy, Default)]
+struct Body<'a> {
     code: &'a [u8],
     locals: usize,
     stack: usize,
-    imports: u16,
+    args: u8,
+    result: u8,
+}
+
+/// A validated, borrowed image. No runtime class path is needed.
+pub struct Image<'a> {
+    methods: [Body<'a>; METHODS],
+    count: usize,
+    multi: bool,
 }
 
 impl<'a> Image<'a> {
-    /// Validate layout, version, checksum, import mask and integer control flow.
+    /// Validate the complete method directory and every method before execution.
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
         if !(17..=MAX_IMAGE).contains(&bytes.len())
-            || &bytes[..6] != b"BVM1\x01\x01"
+            || &bytes[..5] != b"BVM1\x01"
             || bytes[11] & !7 != 0
-            || bytes[6] > 16
-            || bytes[7] > 16
         {
             return Err(ImageFormat);
         }
@@ -139,34 +228,101 @@ impl<'a> Image<'a> {
         {
             return Err(ImageFormat);
         }
-        let image = Self {
-            code: &bytes[HEADER..end],
-            locals: bytes[6] as usize,
-            stack: bytes[7] as usize,
-            imports: u16::from_le_bytes([bytes[10], bytes[11]]),
+        let mut methods = [Body::default(); METHODS];
+        let count = match bytes[5] {
+            1 => {
+                methods[0] = Body {
+                    code: &bytes[HEADER..end],
+                    locals: bytes[6] as usize,
+                    stack: bytes[7] as usize,
+                    ..Body::default()
+                };
+                1
+            }
+            2 if bytes[7] == 0 && (1..=METHODS).contains(&(bytes[6] as usize)) => {
+                let count = bytes[6] as usize;
+                let start = HEADER + count * ENTRY;
+                let code = bytes.get(start..end).ok_or(ImageFormat)?;
+                let mut from = 0;
+                for (m, row) in methods
+                    .iter_mut()
+                    .zip(bytes[HEADER..start].as_chunks::<ENTRY>().0)
+                {
+                    let to = u16::from_be_bytes([row[0], row[1]]) as usize;
+                    *m = Body {
+                        code: code.get(from..to).ok_or(ImageFormat)?,
+                        locals: row[2] as usize,
+                        stack: row[3] as usize,
+                        args: row[4],
+                        result: row[5],
+                    };
+                    from = to;
+                }
+                if from != code.len() || methods[0].args != 0 || methods[0].result != 0 {
+                    return Err(ImageFormat);
+                }
+                count
+            }
+            _ => return Err(ImageFormat),
         };
-        image.verify()?;
+        let image = Self {
+            methods,
+            count,
+            multi: bytes[5] == 2,
+        };
+        let mut mask = 0;
+        for m in &image.methods[..count] {
+            if m.code.is_empty()
+                || m.locals > 16
+                || m.stack > 16
+                || m.args as usize > m.locals
+                || m.result > 1
+            {
+                return Err(ImageFormat);
+            }
+        }
+        for m in &image.methods[..count] {
+            mask |= image.verify(m)?;
+        }
+        if mask != u16::from_le_bytes([bytes[10], bytes[11]]) {
+            return Err(ImageFormat);
+        }
         Ok(image)
     }
 
-    fn verify(&self) -> Result<()> {
-        decode::validate(self.code, &[])?;
+    fn verify(&self, m: &Body<'_>) -> Result<u16> {
+        decode::validate(m.code, &[])?;
         let mut depth = [u8::MAX; MAX_CODE];
         let mut assigned = [0u16; MAX_CODE];
         depth[0] = 0;
+        assigned[0] = ((1u32 << m.args) - 1) as u16;
         let mut mask = 0;
         loop {
-            let mut r = Reader::new(self.code);
+            let mut r = Reader::new(m.code);
             let mut changed = false;
-            while r.pos < self.code.len() {
+            while r.pos < m.code.len() {
                 let pc = r.pos;
                 let op = decode::decode(&mut r, 0, |_| {})?;
                 let (pops, pushes) = match op.byte {
-                    0 | 0x84 | 0xa7 | 0xb1 => (0, 0),
+                    0 | 0x84 | 0xa7 => (0, 0),
+                    0xb1 | 0xac => {
+                        if u8::from(op.byte == 0xac) != m.result {
+                            return Err(Return);
+                        }
+                        (m.result, 0)
+                    }
+                    0x57 => (1, 0),
+                    0x74 => (1, 1),
+                    0xb2 if self.multi && op.arg < LCD_FIELDS.len() => (0, 1),
+                    0xb3 if self.multi && op.arg < LCD_FIELDS.len() => (1, 0),
+                    0xb8 if self.multi && (CALL..CALL + self.count).contains(&op.arg) => {
+                        let target = self.methods[op.arg - CALL];
+                        (target.args, target.result)
+                    }
                     2..=8 | 0x10 | 0x11 | 0x15 | 0x1a..=0x1d => (0, 1),
                     0x36 | 0x3b..=0x3e | 0x99..=0x9e => (1, 0),
                     0x9f..=0xa4 => (2, 0),
-                    0x60 | 0x64 | 0x68 | 0x6c | 0x7e => (2, 1),
+                    0x60 | 0x64 | 0x68 | 0x6c | 0x70 | 0x7e => (2, 1),
                     0xb8 if (GPIO..=PANEL).contains(&op.arg) => {
                         mask |= 1 << (op.arg - 1);
                         (
@@ -191,7 +347,7 @@ impl<'a> Image<'a> {
                     _ => None,
                 };
                 if let Some(i) = index {
-                    if i >= self.locals {
+                    if i >= m.locals {
                         return Err(Local);
                     }
                     if op.byte == 0x36 || (0x3b..=0x3e).contains(&op.byte) {
@@ -201,11 +357,11 @@ impl<'a> Image<'a> {
                     }
                 }
                 let next = depth[pc].checked_sub(pops).ok_or(OperandStack)? + pushes;
-                if next as usize > self.stack {
+                if next as usize > m.stack {
                     return Err(OperandStack);
                 }
                 let mut propagate = |to: usize| -> Result<()> {
-                    if to >= self.code.len() {
+                    if to >= m.code.len() {
                         return Err(Branch);
                     }
                     if depth[to] == u8::MAX {
@@ -223,7 +379,10 @@ impl<'a> Image<'a> {
                 if (0x99..=0xa7).contains(&op.byte) {
                     propagate(op.arg)?
                 }
-                if !matches!(op.byte, 0xa7 | 0xb1) {
+                if matches!(op.byte, 0xb1 | 0xac) && next != 0 {
+                    return Err(Return);
+                }
+                if !matches!(op.byte, 0xa7 | 0xb1 | 0xac) {
                     propagate(r.pos)?
                 }
             }
@@ -231,20 +390,32 @@ impl<'a> Image<'a> {
                 break;
             }
         }
-        if mask != self.imports {
-            return Err(ImageFormat);
-        }
-        Ok(())
+        Ok(mask)
     }
 
-    /// Run with integer slots, an explicit HAL and a finite instruction budget.
+    /// The caller retains its operand prefix, locals and resume PC across calls.
     pub fn execute(&self, platform: &mut impl Platform, steps: usize) -> Result<()> {
-        let mut locals = [0i32; 16];
-        let mut s = [0i32; 16];
-        let mut sp = 0;
-        let mut r = Reader::new(self.code);
+        #[derive(Default, Clone, Copy)]
+        struct Frame {
+            locals: [i32; 16],
+            stack: [i32; 16],
+            sp: usize,
+            method: usize,
+            pc: usize,
+        }
+        let mut frames = [Frame::default(); FRAMES];
+        let mut lcd = [0; LCD_FIELDS.len()];
+        let mut depth = 0;
         for _ in 0..steps {
+            let frame = &mut frames[depth];
+            let mut r = Reader {
+                data: self.methods[frame.method].code,
+                pos: frame.pc,
+            };
             let op = decode::decode(&mut r, 0, |_| {})?;
+            let locals = &mut frame.locals;
+            let s = &mut frame.stack;
+            let mut sp = frame.sp;
             let a = op.arg;
             match op.byte {
                 0 => (),
@@ -266,7 +437,7 @@ impl<'a> Image<'a> {
                     };
                     locals[i] = s[sp];
                 }
-                0x60 | 0x64 | 0x68 | 0x6c | 0x7e => {
+                0x60 | 0x64 | 0x68 | 0x6c | 0x70 | 0x7e => {
                     sp -= 1;
                     s[sp - 1] = crate::engine::binary(op.byte, s[sp - 1], s[sp])?;
                 }
@@ -292,6 +463,30 @@ impl<'a> Image<'a> {
                     }
                 }
                 0xa7 => r.pos = a,
+                0x57 => sp -= 1,
+                0xb2 => {
+                    s[sp] = lcd[a];
+                    sp += 1;
+                }
+                0xb3 => {
+                    sp -= 1;
+                    lcd[a] = s[sp];
+                }
+                0x74 => s[sp - 1] = s[sp - 1].wrapping_neg(),
+                0xb8 if a >= CALL => {
+                    let method = a - CALL;
+                    let argc = self.methods[method].args as usize;
+                    let mut child = Frame {
+                        method,
+                        ..Frame::default()
+                    };
+                    child.locals[..argc].copy_from_slice(&s[sp - argc..sp]);
+                    frame.sp = sp - argc;
+                    frame.pc = r.pos;
+                    depth += 1;
+                    *frames.get_mut(depth).ok_or(FrameLimit)? = child;
+                    continue;
+                }
                 0xb8 if a == JOIN => {
                     s[sp] = i32::from(platform.join()?);
                     sp += 1;
@@ -321,10 +516,70 @@ impl<'a> Image<'a> {
                         _ => return Err(ExternalCall),
                     }
                 }
-                0xb1 => return Ok(()),
+                0xac | 0xb1 => {
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                    let value = s[0];
+                    depth -= 1;
+                    if op.byte == 0xac {
+                        let caller = &mut frames[depth];
+                        caller.stack[caller.sp] = value;
+                        caller.sp += 1;
+                    }
+                    continue;
+                }
                 _ => return Err(ImageFormat),
             }
+            frame.pc = r.pos;
+            frame.sp = sp;
         }
         Err(StepLimit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_directory_and_call_contracts() {
+        // main() calls value() and discards its result.
+        let mut bytes = [
+            66, 86, 77, 49, 1, 2, 2, 0, 0, 19, 0, 0, 0, 5, 0, 1, 0, 0, 0, 7, 0, 1, 0, 1, 0xb8,
+            0x80, 1, 0x57, 0xb1, 4, 0xac, 0, 0, 0, 0,
+        ];
+        let seal = |data: &mut [u8]| {
+            let end = data.len() - 4;
+            let sum = crc(&data[..end]);
+            data[end..].copy_from_slice(&sum.to_be_bytes());
+        };
+        seal(&mut bytes);
+        Image::parse(&bytes).unwrap();
+        for (index, value) in [
+            (6, 0),
+            (6, 33),
+            (7, 1),
+            (13, 0),
+            (13, 7),
+            (19, 6),
+            (19, 8),
+            (17, 1),
+            (20, 17),
+            (21, 17),
+            (22, 1),
+            (23, 2),
+            (26, 2),
+            (30, 0xb1),
+        ] {
+            let mut bad = bytes;
+            bad[index] = value;
+            seal(&mut bad);
+            assert!(Image::parse(&bad).is_err(), "offset {index}");
+        }
+        bytes[20] = 1;
+        bytes[22] = 1;
+        seal(&mut bytes);
+        assert_eq!(Image::parse(&bytes).err(), Some(OperandStack));
     }
 }
