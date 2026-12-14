@@ -35,11 +35,18 @@ jobs:
         shell: bash
       - run: bash gradlew :examples:blink:myPack -Papp=Objects
         shell: bash
+      - run: |
+          for app in Hardware Loopback Store Buses Console; do
+            bash gradlew :examples:blink:preview -Papp="$app"
+          done
+        shell: bash
       - run: python tests/check_lcd.py
       - run: bash gradlew :examples:blink:preview -Papp=Backlight
         shell: bash
       - run: python platforms/esp8266/test_firmware.py
       - run: python platforms/esp8266/test_ota.py
+      - if: runner.os == 'Linux'
+        run: c++ -std=c++17 -Wall -Wextra -Werror tests/settings.cpp -o build/settings-test && build/settings-test
       - run: cargo build --workspace --locked --release
       - run: cargo doc --workspace --locked --no-deps
       - run: cargo fmt --all --check

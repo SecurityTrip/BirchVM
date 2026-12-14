@@ -79,6 +79,18 @@ def main():
         raise SystemExit("Unexpected counter or GC counters after cyclic allocation")
     print("Verified 100 increments and collection of 100 unreachable cycles")
 
+    for app, first, second in [
+        ("Hardware", b"Flash: -1", b"I2C OK  PWM 25%"),
+        ("Loopback", b"SPI loopback", b"Modes: 4/4"),
+    ]:
+        controls = expected[:42]
+        send(110, 9, first)
+        send(110, 8, [0xC0])
+        send(110, 9, second)
+        if events_for(app) != controls:
+            raise SystemExit(f"Unexpected {app} output on the simulated LCD")
+        print(f"Verified {app} LCD output")
+
 
 if __name__ == "__main__":
     main()
