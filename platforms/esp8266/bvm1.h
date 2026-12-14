@@ -33,7 +33,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
         methods[0].args = methods[0].result = 0;
     } else {
         unsigned base = 12 + count * 6, from = 0;
-        if ((image[5] != 2 && image[5] != 3) || image[7] || !count || count > 32 || base >= end) return 0;
+        if ((image[5] < 2 || image[5] > 4) || image[7] || !count || count > 32 || base >= end) return 0;
         for (unsigned i = 0; i < count; ++i) {
             const uint8_t *row = image + 12 + i * 6;
             unsigned to = bvm_be16(row);
@@ -54,6 +54,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
         int32_t stack[16], locals[16];
         int pc, sp;
         unsigned init;
+        uint8_t stack_refs[16], local_refs[16];
         const struct Method *method;
     };
     // Flash callbacks run synchronously. Keep guest frames off the SDK stack.
@@ -65,7 +66,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
     static
 #endif
     struct ValueArena arena;
-    arena.count = arena.used = 0;
+    arena.count = arena.used = arena.collections = arena.occupied = 0;
     unsigned depth = 0, remaining_ms = 10000;
     int32_t lcd[5] = {0, 0, 0, 0, 0};
     frames[0].method = methods;
@@ -80,21 +81,27 @@ static int execute_image(const uint8_t *image, unsigned size) {
         if (f->pc < 0 || f->pc >= len) return 0;
         int start = f->pc, op = code[f->pc++];
         if (op == 0) continue;
-        if (image[5] == 3 && (op == 0x59 || op == 0x5c)) {
+        if (image[5] >= 3 && (op == 0x59 || op == 0x5c)) {
             int n = op == 0x59 ? 1 : 2;
             if (f->sp < n || f->sp + n > m->stack) return 0;
-            for (int j = 0; j < n; ++j) stack[f->sp+j] = stack[f->sp-n+j];
+            for (int j = 0; j < n; ++j) {
+                stack[f->sp+j] = stack[f->sp-n+j];
+                f->stack_refs[f->sp+j] = f->stack_refs[f->sp-n+j];
+            }
             f->sp += n;
             continue;
         }
-        if (image[5] == 3 && op == 0x5f) {
+        if (image[5] >= 3 && op == 0x5f) {
             if (f->sp < 2) return 0;
             int32_t top = stack[f->sp-1];
             stack[f->sp-1] = stack[f->sp-2];
             stack[f->sp-2] = top;
+            uint8_t tag = f->stack_refs[f->sp-1];
+            f->stack_refs[f->sp-1] = f->stack_refs[f->sp-2];
+            f->stack_refs[f->sp-2] = tag;
             continue;
         }
-        if (image[5] == 3 && (op == 0x91 || op == 0x92)) {
+        if (image[5] >= 3 && (op == 0x91 || op == 0x92)) {
             if (!f->sp) return 0;
             int32_t top = stack[f->sp-1];
             stack[f->sp-1] = op == 0x91 ? (int8_t)top : (uint16_t)top;
@@ -106,6 +113,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
             struct Frame *caller = &frames[--depth];
             if (m->result) {
                 if (caller->sp >= caller->method->stack) return 0;
+                caller->stack_refs[caller->sp] = f->stack_refs[0];
                 caller->stack[caller->sp++] = stack[0];
             }
             continue;
@@ -122,14 +130,17 @@ static int execute_image(const uint8_t *image, unsigned size) {
             if (i >= m->locals) return 0;
             if (op == 0x15) {
                 if (f->sp >= m->stack || !(f->init & (1u << i))) return 0;
+                f->stack_refs[f->sp] = f->local_refs[i];
                 stack[f->sp++] = locals[i];
             } else {
                 if (!f->sp) return 0;
                 locals[i] = stack[--f->sp];
+                f->local_refs[i] = f->stack_refs[f->sp];
                 f->init |= 1u << i;
             }
         } else if ((op >= 2 && op <= 8) || op == 0x10 || op == 0x11 || (op >= 0x1a && op <= 0x1d)) {
             if (f->sp >= m->stack) return 0;
+            f->stack_refs[f->sp] = 0;
             if (op <= 8) stack[f->sp++] = op - 3;
             else if (op == 0x10) {
                 if (f->pc >= len) return 0;
@@ -141,12 +152,14 @@ static int execute_image(const uint8_t *image, unsigned size) {
             } else {
                 unsigned i = (unsigned)op - 0x1a;
                 if (i >= m->locals || !(f->init & (1u << i))) return 0;
+                f->stack_refs[f->sp] = f->local_refs[i];
                 stack[f->sp++] = locals[i];
             }
         } else if (op >= 0x3b && op <= 0x3e) {
             unsigned i = (unsigned)op - 0x3b;
             if (i >= m->locals || !f->sp) return 0;
             locals[i] = stack[--f->sp];
+            f->local_refs[i] = f->stack_refs[f->sp];
             f->init |= 1u << i;
         } else if (op == 0x84) {
             if (f->pc + 2 > len) return 0;
@@ -156,6 +169,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
         } else if (op == 0x6c || op == 0x70 || op == 0x7e) {
             if (f->sp < 2) return 0;
             int32_t b = stack[--f->sp], a = stack[f->sp - 1];
+            f->stack_refs[f->sp-1] = 0;
             if (op == 0x7e) stack[f->sp - 1] = a & b;
             else if (!b) return 0;
             else if (op == 0x70) stack[f->sp - 1] = b == -1 ? 0 : a % b;
@@ -163,6 +177,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
         } else if (op == 0x60 || op == 0x64 || op == 0x68) {
             if (f->sp < 2) return 0;
             uint32_t b = stack[--f->sp], a = stack[f->sp - 1];
+            f->stack_refs[f->sp-1] = 0;
             stack[f->sp - 1] = op == 0x60 ? a + b : op == 0x64 ? a - b : a * b;
         } else if (op >= 0x99 && op <= 0xa7) {
             if (f->pc + 2 > len) return 0;
@@ -182,6 +197,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
             if (field >= 5) return 0;
             if (op == 0xb2) {
                 if (f->sp >= m->stack) return 0;
+                f->stack_refs[f->sp] = 0;
                 stack[f->sp++] = lcd[field];
             } else {
                 if (!f->sp) return 0;
@@ -201,11 +217,29 @@ static int execute_image(const uint8_t *image, unsigned size) {
                 child->method = target;
                 child->pc = child->sp = 0;
                 child->init = (1u << target->args) - 1;
-                for (unsigned i = 0; i < target->args; ++i) child->locals[i] = stack[f->sp + i];
+                for (unsigned i = 0; i < target->args; ++i) {
+                    child->locals[i] = stack[f->sp + i];
+                    child->local_refs[i] = f->stack_refs[f->sp + i];
+                }
                 continue;
             }
-            if (image[5] == 3 && id >= 0x4000) {
-                if (!value_call(&arena, id - 0x4000, stack, &f->sp, m->stack)) return 0;
+            if (image[5] >= 3 && id >= 0x4000) {
+                unsigned action = id - 0x4000;
+                if (action >= sizeof value_argc || (image[5] == 3 && action >= 16) ||
+                    f->sp < value_argc[action]) return 0;
+                if (needs_gc(&arena, action, stack + f->sp - value_argc[action])) {
+                    uint32_t roots = 0;
+                    for (unsigned i = 0; i <= depth; ++i) {
+                        struct Frame *root = &frames[i];
+                        for (int j = 0; j < root->sp; ++j)
+                            if (root->stack_refs[j]) roots |= handle_bit(root->stack[j]);
+                        for (int j = 0; j < root->method->locals; ++j)
+                            if ((root->init & (1u << j)) && root->local_refs[j])
+                                roots |= handle_bit(root->locals[j]);
+                    }
+                    value_collect(&arena, roots);
+                }
+                if (!value_call(&arena, action, stack, f->stack_refs, &f->sp, m->stack)) return 0;
                 continue;
             }
             if (id < 1 || id > 11 || !(imports & (1u << (id - 1)))) return 0;
@@ -221,6 +255,7 @@ static int execute_image(const uint8_t *image, unsigned size) {
 #ifdef BIRCH_SERIAL_WIFI
             if (id == 9) {
                 if (f->sp >= m->stack) return 0;
+                f->stack_refs[f->sp] = 0;
                 stack[f->sp++] = join_network();
                 continue;
             }
